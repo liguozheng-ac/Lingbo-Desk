@@ -1,0 +1,8 @@
+{
+  "version": "0.2.2",
+  "platform": "windows-x64",
+  "sourceCommit": "47e66d0d151123e973b3fd1e77afcb5671b3f8c5",
+  "archiveUrl": "https://github.com/iOfficeAI/AionCore/releases/download/v0.2.2/aioncore-v0.2.2-x86_64-pc-windows-msvc.zip",
+  "archiveSha256": "d1ed8d1da869230c18701747d07e8f068db5b8c9442e65261304aeb4c27eacf6",
+  "executableSha256": "67eb02774bab3855b759ec9756c2e540cd17b64b850407fa4b8bad07fd8a0892"
+}

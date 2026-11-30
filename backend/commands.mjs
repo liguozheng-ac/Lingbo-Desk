@@ -1,6 +1,10 @@
 // Explicit commands keep ordinary conversation separate from file operations.
 export function parseCommand(input) {
   const text = String(input).normalize('NFKC').trim().replace(/[。！!？?，,\s]+$/u, '')
+  if (/^(?:团队任务进度|查询团队进度|团队做到哪了|team task progress|チームタスクの進捗)$/iu.test(text))
+    return { action: 'team_progress' }
+  if (/^(?:取消团队任务|cancel (?:the )?team task|チームタスクをキャンセルして)$/iu.test(text))
+    return { action: 'team_cancel' }
   if (/^(?:生成测试报告|整理测试资料生成报告|创建测试报告|create (?:a )?test report|テストレポートを作成して)$/iu.test(text))
     return { action: 'create' }
   if (/^(?:别念了|别读了|停止播报|停止朗读|stop speaking|読み上げを止めて)$/iu.test(text))

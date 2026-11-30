@@ -1,0 +1,5 @@
+packages:
+  - '.'
+overrides:
+  # The wrapper requires an explicit installed Codex path and has no bundled fallback.
+  '@agentclientprotocol/codex-acp>@openai/codex': '-'

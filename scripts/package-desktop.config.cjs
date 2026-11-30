@@ -10,7 +10,7 @@ module.exports = {
   directories: { output: required('LINGBO_PACKAGE_OUTPUT') },
   files: ['out/**', 'resources/**', 'package-bootstrap.mjs', 'package-settings.mjs', 'static-renderer.mjs', 'profile-migration.mjs', 'workspace-window.mjs', 'chat-input-monitor.mjs', 'package.json', '!**/node_modules/electron{,/**}'],
   extraMetadata: { name: 'lingbo-desk', version, main: 'package-bootstrap.mjs' },
-  extraResources: ['service', 'node-runtime', 'python', 'THIRD-PARTY-NOTICES.md', 'package-manifest.json'].map(name => ({ from: path.join(payload, name), to: name })),
+  extraResources: ['service', 'node-runtime', 'python', 'THIRD-PARTY-NOTICES.md', 'package-manifest.json', ...(require('node:fs').existsSync(path.join(payload,'team-runtime'))?['team-runtime']:[])].map(name => ({ from: path.join(payload, name), to: name })),
   asar: true, asarUnpack: ['**/*.node', '**/node_modules/@auv-js/cli-*/bin/**'],
   npmRebuild: false, nodeGypRebuild: false, publish: null,
   win: { target: [target], executableName: 'LingboDesk', icon: 'resources/icon.ico', signAndEditExecutable: true, signExecutable: false },

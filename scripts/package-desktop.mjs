@@ -13,7 +13,7 @@ const output = input('LINGBO_PACKAGE_OUTPUT'), payload = path.join(output, 'payl
 if (fs.existsSync(output)) throw new Error('输出目录已存在，请使用新的目录，避免覆盖已有包');
 const app = path.join(buildRoot, 'desktop/apps/stage-tamagotchi');
 for (const file of ['out/launcher/index.mjs', 'out/bundle/renderer/index.html']) if (!fs.existsSync(path.join(app, file))) throw new Error('请先完成当前源码的桌面构建');
-const manifest = preparePayload({ sourceRoot: root, dependencyRoot: buildRoot, node: input('LINGBO_NODE_RUNTIME'), python: input('LINGBO_PYTHON_RUNTIME'), output: payload });
+const manifest = preparePayload({ sourceRoot: root, dependencyRoot: buildRoot, node: input('LINGBO_NODE_RUNTIME'), python: input('LINGBO_PYTHON_RUNTIME'), output: payload, coreExecutable:process.env.LINGBO_CORE_RUNTIME?input('LINGBO_CORE_RUNTIME'):null });
 for (const file of ['package-bootstrap.mjs', 'package-settings.mjs', 'static-renderer.mjs', 'profile-migration.mjs', 'workspace-window.mjs', 'chat-input-monitor.mjs']) fs.copyFileSync(path.join(root, 'desktop/launcher', file), path.join(app, file));
 const require = createRequire(path.join(app, 'package.json'));
 const builder = process.env.LINGBO_BUILDER_CLI || require.resolve('electron-builder/out/cli/cli.js');

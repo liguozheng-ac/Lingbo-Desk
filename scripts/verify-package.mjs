@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileHash } from './package-payload.mjs';
 import { readPythonLock, verifyPythonPackages } from './python-lock.mjs';
+import {verifyTeamRuntime} from './team-runtime-payload.mjs';
 const candidate = path.resolve(process.argv[2] || ''), resources = path.join(candidate, 'resources');
 assert.ok(process.argv[2], 'Provide the candidate directory');
 const manifest = JSON.parse(fs.readFileSync(path.join(resources, 'package-manifest.json'), 'utf8'));
@@ -12,6 +13,10 @@ for (const relative of ['LingboDesk.exe', 'resources/app.asar', 'resources/node-
 assert.equal(fs.existsSync(path.join(resources, 'migration-source.json')), false);
 for (const [relative, expected] of Object.entries(manifest.sourceFiles)) assert.equal(fileHash(path.join(resources, 'service', relative)), expected, relative);
 assert.equal(fileHash(path.join(resources, 'node-runtime/node.exe')), manifest.node.sha256);
+assert.ok(manifest.backend,'Backend dependency receipt missing');assert.equal(fileHash(path.join(resources,'service/backend/pnpm-lock.yaml')),manifest.backend.lockSha256);
+for(const [name,version]of Object.entries(manifest.backend.versions))assert.equal(JSON.parse(fs.readFileSync(path.join(resources,'service/backend/node_modules',name,'package.json'),'utf8')).version,version);
+execFileSync(path.join(resources,'node-runtime/node.exe'),['--input-type=module','-e','import {client,ndJsonStream} from "@agentclientprotocol/sdk";import {Server} from "@modelcontextprotocol/sdk/server/index.js";import {createRequire} from "node:module";createRequire(import.meta.url).resolve("@agentclientprotocol/codex-acp");if(!client||!ndJsonStream||!Server)throw Error("Protocol modules missing");'],{cwd:path.join(resources,'service/backend'),windowsHide:true,stdio:'pipe'});
+if(manifest.teamRuntime)assert.equal(verifyTeamRuntime(path.join(resources,'team-runtime')).executableSha256,manifest.teamRuntime.executableSha256);
 assert.equal(fileHash(path.join(resources, 'service/engine/node_modules/better-sqlite3/build/Release/better_sqlite3.node')), manifest.sqlite.sha256);
 assert.equal(manifest.python.lockFile, 'python/requirements-windows.lock');
 const pythonLock = path.join(resources, manifest.python.lockFile);

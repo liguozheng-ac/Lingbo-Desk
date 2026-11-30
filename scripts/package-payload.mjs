@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { workerEnvironment } from '../runtime/worker-environment.mjs';
 import { readPythonLock, verifyPythonPackages } from './python-lock.mjs';
+import {prepareTeamRuntime} from './team-runtime-payload.mjs';
 export const fileHash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 export function copyTree(source, target, { dependencies = false, pythonRuntime = false } = {}) {
   fs.cpSync(source, target, { recursive: true, dereference: true, filter: file => {
@@ -11,7 +12,7 @@ export function copyTree(source, target, { dependencies = false, pythonRuntime =
     return !['.git', '.local', '__pycache__', '.cache', '.bin', 'test', 'test-support', 'tests', '__tests__'].includes(name) && !(pythonRuntime && ['site-packages', 'Scripts', 'include', 'libs'].includes(name)) && !/^\.env(?:\.|$)/.test(name) && !/\.(?:dpapi|pyc|pfx|pem|key|sqlite3?|db)$/i.test(name) && (dependencies || name !== 'node_modules') && (dependencies || !/^test[-.].*\.m?js$/.test(name));
   } });
 }
-export function preparePayload({ sourceRoot, dependencyRoot, node, python, output }) {
+export function preparePayload({ sourceRoot, dependencyRoot, node, python, output, coreExecutable = null }) {
   if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('Windows x64 packaging requires a Windows x64 build host');
   const lockFile = path.join(sourceRoot, 'requirements-windows.lock');
   const lockedPackages = readPythonLock(lockFile, path.join(sourceRoot, 'requirements.txt'));
@@ -21,6 +22,7 @@ export function preparePayload({ sourceRoot, dependencyRoot, node, python, outpu
   if (fs.existsSync(output)) throw new Error('Payload target already exists; choose a new output directory');
   const service = path.join(output, 'service'); fs.mkdirSync(service, { recursive: true });
   for (const name of ['backend', 'runtime', 'speech']) copyTree(path.join(sourceRoot, name), path.join(service, name));
+  fs.mkdirSync(path.join(service,'resources'),{recursive:true});fs.copyFileSync(path.join(sourceRoot,'resources/team-core-release.json'),path.join(service,'resources/team-core-release.json'));
   for (const name of ['src', 'scripts']) if (fs.existsSync(path.join(sourceRoot, 'engine', name))) copyTree(path.join(sourceRoot, 'engine', name), path.join(service, 'engine', name));
   fs.copyFileSync(path.join(sourceRoot, 'engine/package.json'), path.join(service, 'engine/package.json'));
   fs.copyFileSync(path.join(sourceRoot, 'package.json'), path.join(service, 'package.json'));
@@ -33,6 +35,7 @@ export function preparePayload({ sourceRoot, dependencyRoot, node, python, outpu
     if (fs.existsSync(lock)) { fs.copyFileSync(lock, path.join(target, 'package-lock.json')); execFileSync(process.execPath, [process.env.LINGBO_PNPM_CLI, '--dir', target, 'import'], { windowsHide: true, stdio: 'inherit', timeout: 180000, env: installEnv }); }
     execFileSync(process.execPath, [process.env.LINGBO_PNPM_CLI, '--dir', target, 'install', '--prod', '--ignore-scripts', '--node-linker=hoisted'], { windowsHide: true, stdio: 'inherit', timeout: 240000, env: installEnv });
   }
+  execFileSync(process.execPath,[process.env.LINGBO_PNPM_CLI,'--dir',path.join(service,'backend'),'install','--frozen-lockfile','--prod','--ignore-scripts','--node-linker=hoisted','--no-optional'],{windowsHide:true,stdio:'inherit',timeout:240000,env:installEnv});
   const nativePackage = fs.realpathSync(path.join(dependencyRoot, 'engine/node_modules/better-sqlite3'));
   const nativeVersion = JSON.parse(fs.readFileSync(path.join(nativePackage, 'package.json'))).version;
   if (JSON.parse(fs.readFileSync(path.join(service, 'engine/node_modules/better-sqlite3/package.json'))).version !== nativeVersion) throw new Error('SQLite 缓存版本与包内版本不一致');
@@ -53,8 +56,13 @@ export function preparePayload({ sourceRoot, dependencyRoot, node, python, outpu
   execFileSync(path.join(output, 'node-runtime/node.exe'), ['--input-type=module', '-e', 'import Database from "better-sqlite3"; const db=new Database(":memory:");db.exec("SELECT 1");db.close();'], { cwd: path.join(service, 'engine'), windowsHide: true, stdio: 'pipe' });
   const version = JSON.parse(fs.readFileSync(path.join(sourceRoot, 'package.json'), 'utf8')).version;
   const manifest = { format: 1, version, serviceEntry: 'service/backend/server.mjs', node: { version: runtimeVersion, sha256: fileHash(node) }, sqlite: { version: nativeVersion, sha256: fileHash(nativeFile), source: 'same-version cached native addon; in-package ABI probe passed' }, python: { ...pythonInfo, requirementsSha256: fileHash(path.join(sourceRoot, 'requirements.txt')), lockFile: 'python/requirements-windows.lock', lockSha256: fileHash(lockFile) }, sourceFiles: {} };
+  manifest.backend={lockSha256:fileHash(path.join(service,'backend/pnpm-lock.yaml')),versions:{'@agentclientprotocol/sdk':'2.12.0','@agentclientprotocol/codex-acp':'2.12.1','@modelcontextprotocol/sdk':'1.32.2'},codexExecutable:'external-explicit-path'};
+  manifest.teamRuntime=coreExecutable?prepareTeamRuntime({sourceRoot,executable:coreExecutable,output:path.join(output,'team-runtime')}):null;
   for (const relative of ['backend/server.mjs', 'backend/event-feed.mjs', 'backend/privacy.html', 'backend/work-service.mjs', 'backend/service-config.mjs', 'backend/windows-secret-store.mjs', 'backend/service-probe.mjs', 'backend/audio-decoder.mjs', 'backend/work-tools.mjs', 'backend/work-office.py', 'backend/documents.py', 'backend/work-schema.mjs', 'backend/work-acceptance.mjs', 'runtime/worker-process.mjs', 'runtime/worker-environment.mjs', 'engine/src/llm.js', 'engine/src/runtime/action-contract.js']) manifest.sourceFiles[relative] = fileHash(path.join(service, relative));
   for (const relative of ['backend/workspace.html', 'backend/workspace.mjs', 'backend/workspace-view.mjs', 'backend/work-sources.mjs', 'backend/work-policy.mjs', 'backend/work-artifacts.mjs', 'backend/client-api.mjs', 'backend/work-chat-context.mjs']) manifest.sourceFiles[relative] = fileHash(path.join(service, relative));
+  for(const relative of ['backend/team-chat.mjs','backend/team-schema.mjs','backend/deploy-team-runtime.mjs','backend/team-workspace.html','backend/team-workspace.mjs','backend/package.json','backend/pnpm-lock.yaml','backend/pnpm-workspace.yaml','runtime/windows-job-host.py','runtime/windows-job-process.mjs','resources/team-core-release.json'])manifest.sourceFiles[relative]=fileHash(path.join(service,relative));
+  function executorFiles(directory){for(const e of fs.readdirSync(directory,{withFileTypes:true})){const file=path.join(directory,e.name);if(e.isDirectory())executorFiles(file);else if(e.isFile())manifest.sourceFiles[path.relative(service,file).replaceAll('\\','/')]=fileHash(file);}}
+  executorFiles(path.join(service,'backend/executors'));
   fs.writeFileSync(path.join(output, 'package-manifest.json'), JSON.stringify(manifest, null, 2));
   return manifest;
 }

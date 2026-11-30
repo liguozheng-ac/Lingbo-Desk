@@ -15,8 +15,8 @@ export async function request(url, { token, owner, data, timeout = 10000, raw = 
     const response = await fetch(url, { method: data ? 'POST' : 'GET', headers, ...(data ? { body: multipart ? data : JSON.stringify(data) } : {}), signal: AbortSignal.timeout(timeout), cache: 'no-store' });
     if (!response.ok) {
       const value = await response.json().catch(() => ({}));
-      throw new Error(response.status === 401 ? '本机连接凭据已失效，正在重新连接；请稍后重试本次操作。' : value.error?.message || value.error || `服务返回 ${response.status}`);
+      throw Object.assign(new Error(response.status === 401 ? '本机连接凭据已失效，正在重新连接；请稍后重试本次操作。' : value.error?.message || value.error || `服务返回 ${response.status}`), { statusCode: response.status });
     }
     return raw ? response : await response.json();
-  } catch (error) { throw new Error(readableError(error)); }
+  } catch (error) { throw Object.assign(new Error(readableError(error)), Number.isInteger(error.statusCode) ? { statusCode: error.statusCode } : {}); }
 }

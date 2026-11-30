@@ -1,11 +1,11 @@
 // Owns SSE responses and timers, including publication during server shutdown.
 export class EventFeed {
-  constructor({ heartbeatMs = 10000 } = {}) { this.clients = new Map(); this.closed = false; this.heartbeatMs = heartbeatMs; }
+  constructor({ heartbeatMs = 10000 } = {}) { this.clients = new Map(); this.owners = new WeakMap(); this.closed = false; this.heartbeatMs = heartbeatMs; }
   write(res, frame) {
     if (res.destroyed || res.writableEnded) { this.clients.get(res)?.(); return; }
     try { res.write(frame); } catch { this.clients.get(res)?.(); res.destroy(); }
   }
-  subscribe(res) {
+  subscribe(res, {sessionId} = {}) {
     if (this.closed) { res.writeHead(503); res.end(); return; }
     let timer;
     const remove = () => { clearInterval(timer); this.clients.delete(res); };
@@ -13,6 +13,7 @@ export class EventFeed {
     // must not become an unhandled EventEmitter error after removal from the map.
     res.on('error', remove); res.once('close', remove);
     this.clients.set(res, remove);
+    this.owners.set(res,sessionId);
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
     this.write(res, ': connected\n\n');
     if (!this.clients.has(res)) return;
@@ -21,7 +22,10 @@ export class EventFeed {
   publish(event) {
     if (this.closed) return;
     const frame = `id: ${event.sequence}\ndata: ${JSON.stringify(event)}\n\n`;
-    for (const res of this.clients.keys()) this.write(res, frame);
+    for (const res of this.clients.keys()) {
+      if(event.type==='team.snapshot'&&(typeof event.data?.sessionId!=='string'||this.owners.get(res)!==event.data.sessionId))continue;
+      this.write(res, frame);
+    }
   }
   close() {
     if (this.closed) return; this.closed = true;

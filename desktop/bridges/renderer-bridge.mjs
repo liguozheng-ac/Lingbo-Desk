@@ -8,11 +8,15 @@ import { useHearingStore } from '@lingbo/stage-ui/stores/modules/hearing'
 import { useSpeechStore } from '@lingbo/stage-ui/stores/modules/speech'
 import { getActivePinia } from 'pinia'
 import { toast } from 'vue-sonner'
+import { watch } from 'vue'
 
 import { parseCommand, personalInput } from './lingbo-commands'
 import { attachVoiceDiagnostics } from './lingbo-voice'
 import { bridgeSchemas } from './lingbo-work-schema'
 import { createTaskNoticeQueue, taskNoticeBusy } from './lingbo-task-notices'
+import { teamSchemas } from './lingbo-team-schema'
+import { teamTaskNotice } from './lingbo-team-notices'
+import { bridgeToolRoute, noticeTurn, toolTurnAllowed, settleToolTurn } from './lingbo-team-tools'
 
 // Only the main Stage owns this connection. Settings and chat windows share it.
 const leader = new URL(location.href).searchParams.get('synced-leader') === 'true'
@@ -67,15 +71,19 @@ async function start() {
   // for every new turn and work task. No hidden duplicate memory writes.
   useMemoryStore(pinia).enabled = false
   const toolStore = useLlmToolsStore(pinia)
-  toolStore.addTools(...bridgeSchemas.map(schema => ({
+  const allSchemas = [...bridgeSchemas, ...teamSchemas]
+  toolStore.addTools(...allSchemas.map(schema => ({
     ...schema, id: schema.function.name, defaultActive: true,
     async execute(raw) {
       try {
         const args = typeof raw === 'string' ? JSON.parse(raw) : raw
         const sessionId = chat.activeSendSessionId || sessions.activeSessionId
+        const turn = inputs.get(sessionId)
+        if (!toolTurnAllowed(turn, schema.function.name.startsWith('lingbo_team') || schema.function.name === 'lingbo_submit_team_task'))
+          throw new Error('后台通知或缺少原始对话轮次时不能执行工作工具')
         const turnId = inputs.get(sessionId)?.turnId || crypto.randomUUID()
         const fingerprint = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(args))))).map(b => b.toString(16).padStart(2, '0')).join('')
-        const response = await originalFetch(`${origin}/work/${schema.function.name.endsWith('submit_work') ? 'submit' : 'control'}`, { method: 'POST', headers: { ...headers, 'X-Lingbo-Session': sessionId, 'X-Request-ID': `${turnId}:${fingerprint}` }, body: JSON.stringify(args), signal: AbortSignal.timeout(10000) })
+        const response = await originalFetch(`${origin}${bridgeToolRoute(schema.function.name)}`, { method: 'POST', headers: { ...headers, 'X-Lingbo-Session': sessionId, 'X-Request-ID': `${turnId}:${fingerprint}` }, body: JSON.stringify(args), signal: AbortSignal.timeout(10000) })
         const result = await response.json()
         return JSON.stringify(response.ok ? result : { ok: false, error: result.error?.message || '工作任务请求失败' })
       }
@@ -83,6 +91,7 @@ async function start() {
     },
   })))
   status.workToolNames = bridgeSchemas.map(s => s.function.name)
+  status.teamToolNames = teamSchemas.map(s => s.function.name)
   const voice = attachVoiceDiagnostics(pinia, report)
   const notices = createTaskNoticeQueue({
     isBusy(sessionId) {
@@ -96,12 +105,13 @@ async function start() {
   })
   let heartbeat
   const removeBeforeSend = chat.onBeforeSend(async (message, context) => {
-    const command = parseCommand(message)
-    inputs.set(context.sessionId, { command, turnId: context.turnId, personal: personalInput(message) })
+    const noticeOnly = noticeTurn(sessions, context)
+    const command = noticeOnly ? null : parseCommand(message)
+    inputs.set(context.sessionId, { command, turnId: context.turnId, personal: noticeOnly ? null : personalInput(message), noticeOnly })
     voice.stampTurn(context, command?.action === 'stop_speech')
   })
   const removeAfterSend = chat.onAfterSend(async (_message, context) => {
-    inputs.delete(context.sessionId)
+    settleToolTurn(inputs, context)
   })
 
   // Add request ownership at the LLM action boundary. LINGBO can compose the user
@@ -111,11 +121,13 @@ async function start() {
     const current = providers.getProviderConfig('openai-compatible')
     if (name === 'stream' && options?.providerId === 'openai-compatible' && current?.baseUrl && new URL(current.baseUrl).origin === origin) {
       const requestHeaders = new Headers(options.headers)
+      for (const key of ['X-Lingbo-Command', 'X-Lingbo-Personal-Input', 'X-Lingbo-Notice', 'X-Voice-Trace']) requestHeaders.delete(key)
       const sessionId = chat.activeSendSessionId || sessions.activeSessionId
       requestHeaders.set('X-Lingbo-Session', sessionId)
       const command = inputs.get(sessionId)?.command
       const turnId = inputs.get(sessionId)?.turnId
       const personal = inputs.get(sessionId)?.personal
+      if (inputs.get(sessionId)?.noticeOnly) requestHeaders.set('X-Lingbo-Notice', '1')
       if (personal)
         requestHeaders.set('X-Lingbo-Personal-Input', encodeURIComponent(personal))
       if (turnId)
@@ -145,7 +157,9 @@ async function start() {
     removeBeforeSend()
     removeAfterSend()
     removeModelAction()
-    toolStore.removeToolsByIds(...bridgeSchemas.map(s => s.function.name))
+    eventConnection?.abort()
+    removeSessionWatch()
+    toolStore.removeToolsByIds(...allSchemas.map(s => s.function.name))
   }, { once: true })
   async function report(type, data) {
     try {
@@ -172,6 +186,16 @@ async function start() {
     await report('notice.accepted', { taskId: task.id, sessionId: task.sessionId, status: task.status })
   }
   async function handle(event) {
+    if (event.type === 'team.snapshot') {
+      const item = teamTaskNotice(event.data)
+      if (!item || !sessions.sessionMetas[item.sessionId] || notified.has(item.key)) return
+      notified.add(item.key)
+      localStorage.setItem(noticeKey, JSON.stringify([...notified].slice(-100)))
+      if (sessions.activeSessionId === item.sessionId) toast(item.text)
+      notices.enqueue(`team:${item.taskId}`, item.sessionId, item.notice)
+      status.notices++
+      return
+    }
     if (event.type === 'work.snapshot') {
       const task = event.data
       if (!sessions.sessionMetas[task.sessionId]) return
@@ -193,21 +217,29 @@ async function start() {
       await report('speech.stopped', { sessionId: event.data.sessionId, ...receipt })
     }
   }
-  async function synchronize() {
-    const response = await originalFetch(`${origin}/status`, { headers, signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(8000)]) })
+  async function synchronize(sessionId) {
+    const ownedHeaders = { ...headers, 'X-Lingbo-Session': sessionId }
+    const response = await originalFetch(`${origin}/status`, { headers: ownedHeaders, signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(8000)]) })
     if (!response.ok)
       throw new Error('Task status unavailable')
     const value = await response.json()
     for (const task of value.jobs) await snapshot(task)
+    const teams = await originalFetch(`${origin}/teams/chat-context`, { headers: ownedHeaders, signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(8000)]) })
+    if (teams.ok) for (const task of (await teams.json()).jobs) await handle({ type: 'team.snapshot', data: task })
   }
+  let eventConnection
+  const removeSessionWatch = watch(() => sessions.activeSessionId, () => eventConnection?.abort('session-changed'))
   await report('connected', { sessionId: sessions.activeSessionId })
   heartbeat = setInterval(report, 5000, 'heartbeat', {})
   while (!lifetime.signal.aborted) {
+    const sessionId = sessions.activeSessionId
+    const connection = new AbortController()
+    eventConnection = connection
     try {
-      const response = await originalFetch(`${origin}/events`, { headers, signal: lifetime.signal })
+      const response = await originalFetch(`${origin}/events`, { headers: { ...headers, 'X-Lingbo-Session': sessionId }, signal: AbortSignal.any([lifetime.signal, connection.signal]) })
       if (!response.ok)
         throw new Error('Task event connection rejected')
-      await synchronize()
+      await synchronize(sessionId)
       if (status.lastError)
         toast('聆泊任务连接已恢复。')
       status.lastError = null
@@ -228,13 +260,13 @@ async function start() {
       }
     }
     catch (error) {
-      if (!lifetime.signal.aborted) {
+      if (!lifetime.signal.aborted && connection.signal.reason !== 'session-changed') {
         if (!status.lastError)
           toast('聆泊任务连接已断开，正在自动重连；请勿重复提交任务。')
         status.lastError = error.message
       }
     }
-    if (!lifetime.signal.aborted)
+    if (!lifetime.signal.aborted && connection.signal.reason !== 'session-changed')
       await new Promise(resolve => setTimeout(resolve, 2000))
   }
 }

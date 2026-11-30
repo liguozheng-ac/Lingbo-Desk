@@ -27,6 +27,14 @@ export function startManagedProcess(command, args, { env = workerEnvironment(), 
   catch (error) { log.close(); throw error; }
   return supervise(child, log, shutdownMs, killMs);
 }
+// ACP owns stdin/stdout; diagnostics count traffic without recording payloads.
+export function startProtocolProcess(command, args, { env = workerEnvironment(), cwd, diagnosticsDirectory, shutdownMs = 3000, killMs = 2000 } = {}) {
+  const log = new DiagnosticLog(diagnosticsDirectory); let child;
+  try { child = spawn(command, args, { cwd, env, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); }
+  catch (error) { log.close(); throw error; }
+  child.stdin.on('error', () => {});
+  return supervise(child, log, shutdownMs, killMs);
+}
 function supervise(child, log, shutdownMs, killMs) {
   const started = Date.now(), counts = { stdout: { bytes: 0, chunks: 0 }, stderr: { bytes: 0, chunks: 0 } };
   const ownerPid = child.pid;

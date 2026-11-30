@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import {EventEmitter} from 'node:events';
 import { EventFeed } from '../event-feed.mjs';
 const tick = () => new Promise(resolve => setTimeout(resolve, 15));
+test('team SSE metadata goes only to the subscribed conversation, including after a new subscription',()=>{const feed=new EventFeed({heartbeatMs:60000});const response=()=>{const res=new EventEmitter();res.frames=[];res.writeHead=()=>{};res.write=text=>res.frames.push(text);res.end=()=>{res.writableEnded=true;};return res;};const own=response(),other=response(),unbound=response();feed.subscribe(own,{sessionId:'owner'});feed.subscribe(other,{sessionId:'other'});feed.subscribe(unbound);feed.publish({type:'team.snapshot',sequence:1,data:{sessionId:'owner',id:'team-owned'}});assert(own.frames.some(s=>s.includes('team-owned')));assert.equal(other.frames.some(s=>s.includes('team-owned')),false);assert.equal(unbound.frames.some(s=>s.includes('team-owned')),false);own.emit('close');const next=response();feed.subscribe(next,{sessionId:'owner'});feed.publish({type:'team.snapshot',sequence:2,data:{sessionId:'owner',id:'team-new'}});assert(next.frames.some(s=>s.includes('team-new')));feed.close();});
 async function fixture() {
   const feed = new EventFeed({ heartbeatMs: 20 }), server = http.createServer((_req, res) => feed.subscribe(res));
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
