@@ -25,6 +25,8 @@
 
 Lingbo Desk is a Windows voice agent prototype combining continuous conversation, an original Live2D character and background execution. It explores personal research and document workflows: keep chatting during a task, pause to change requirements, review proposed changes to existing files, then download and check the deliverables.
 
+**0.3.9 update:** Optional Codex + DeepSeek Harness team tasks, per-action file approvals, acknowledgement receipts, and error tracing. Executors require separate installation and authentication. The team entry currently focuses on new text reports; Office work continues through the existing engine. [Upgrade and validation scope](docs/release-0.3.9.md).
+
 <table>
   <tr>
     <td width="74%" align="center" valign="middle">

@@ -1,4 +1,6 @@
 import {request} from './client-api.mjs';
+import {submitApproval,safeApprovalReceipt,approvalFeedbackText} from './team-approval-feedback.mjs';
+import {approvalTime,teamWorkspaceState} from './team-workspace-view.mjs';
 const $=id=>document.getElementById(id),state={token:'',owner:'',defaultOwner:'',activeSessionId:null,sessionInitialized:false,online:false,enabled:false,connected:false,busy:false,jobs:[],selected:null,permissions:{revision:0,roots:[]},pending:null};
 const sessionParam=new URL(location.href).searchParams.get('session'),explicitSession=/^[A-Za-z0-9_:.-]{1,200}$/.test(sessionParam||'')?sessionParam:null;
 const labels={queued:'排队中',starting:'准备团队',running:'团队执行中',awaiting_approval:'等待你的确认',cancel_requested:'正在停止',interrupted:'需要核对',completed:'文件已核验',finished:'执行结束，待核验',cancelled:'已取消',failed:'执行失败'};
@@ -7,7 +9,22 @@ const node=(tag,text)=>{const el=document.createElement(tag);if(text!==undefined
 const current=()=>state.jobs.find(j=>j.id===state.selected);
 function notice(value=''){$('notice').textContent=value;$('notice').hidden=!value;}
 function update(el,key,make){if(el.dataset.binding===key)return;el.dataset.binding=key;el.replaceChildren(...make());}
+function updateCountdowns(){
+ for(const el of document.querySelectorAll('[data-approval-expiry]')){const time=approvalTime(Number(el.dataset.approvalExpiry));el.querySelector('.approval-clock').textContent=time.text;el.querySelector('.approval-clock').classList.toggle('urgent',time.urgent);for(const b of el.querySelectorAll('button'))b.disabled=state.busy||!state.online||time.expired||(b.dataset.approve==='true'&&el.dataset.supported!=='true');}
+ const view=teamWorkspaceState(state.jobs,state.selected);$('approval-banner').hidden=!view.pending.length;const summary=`有 ${view.pending.length} 项文件动作等待审批`;if($('approval-summary').textContent!==summary)$('approval-summary').textContent=summary;$('review-approval').disabled=state.busy||!state.online;
+}
+function renderApprovalReceipt(receipt){
+ $('approval-feedback').hidden=!receipt||receipt.taskId!==state.selected;
+ if(receipt)$('approval-feedback-text').textContent=approvalFeedbackText(receipt);
+}
+function showApprovalReceipt(receipt){
+ const safe=safeApprovalReceipt(receipt);if(!safe)return;state.approvalReceipt=safe;
+ try{sessionStorage.setItem('lingbo-team-approval-result',JSON.stringify(safe));}catch{}
+ renderApprovalReceipt(safe);
+ if(safe.outcome!=='sending')$('approval-feedback').scrollIntoView({block:'nearest'});
+}
 function render(){
+ const view=teamWorkspaceState(state.jobs,state.selected);
  $('session-status').textContent=state.owner&&state.owner===state.activeSessionId?'已关联当前角色对话':state.owner===state.defaultOwner?'当前使用独立工作台对话':'已固定到之前选择的角色对话';$('session-status').title=state.owner;
  $('follow-character').disabled=state.busy||!!state.pending||!state.online||!state.activeSessionId||state.owner===state.activeSessionId;
  $('standalone').disabled=state.busy||!!state.pending||!state.online||state.owner===state.defaultOwner;
@@ -16,7 +33,7 @@ function render(){
  update($('executor-status'),JSON.stringify(state.runtime?.executors||[]),()=>(state.runtime?.executors||[]).map(e=>node('li',`${e.name} · ${e.state==='ready'?'已就绪':e.state==='checking'?'检查中':'不可用'}`)));
  $('connection').textContent=!state.online?'本机连接中断':!state.enabled?'团队服务未启用':state.connected?'团队服务已连接':'团队服务暂不可用';
  const locked=state.busy||!state.online||!state.enabled||!state.connected;
- $('submit').disabled=locked||!state.permissions.roots.length;$('submit').textContent=state.pending?'核对上次提交 / 重试':'交给团队 ↗';
+ $('submit').disabled=locked||!state.permissions.roots.length||view.blocked;$('submit').textContent=state.pending?'核对上次提交结果':'创建新任务 ↗';
  for(const id of ['task-request','outputs','roots'])$(id).disabled=state.busy||!!state.pending;
  $('grant').disabled=state.busy||!state.online||!!state.pending;
  update($('roots'),JSON.stringify(state.permissions.roots),()=>{const old=$('roots').value;const rows=state.permissions.roots.map(r=>{const o=node('option',r.path);o.value=r.id;o.selected=r.id===old;return o;});return rows.length?rows:[node('option','先添加具体资料目录')];});
@@ -27,12 +44,14 @@ function render(){
  update($('progress'),JSON.stringify(job?.progress||[]),()=>job?.progress?.length?job.progress.map(p=>node('li',`${p.subject} · ${p.status==='completed'?'已完成':p.status==='in_progress'?'执行中':'待处理'}`)):[node('li','等待团队任务板记录。')]);
  update($('events'),JSON.stringify(job?.events||[]),()=>job?.events?.length?job.events.slice(-30).reverse().map(e=>{const li=node('li',e.title);if(e.detail)li.append(node('small',e.detail));return li;}):[node('li','等待实际执行记录。')]);
  update($('approvals'),JSON.stringify([job?.id,job?.version,job?.approvals,state.busy,state.online]),()=> (job?.approvals||[]).map(a=>{
-  const card=node('section');card.append(node('h3',`${a.member} · ${a.title||'未识别动作'}`));if(a.target)card.append(node('p',a.target));if(a.reason)card.append(node('p',a.reason));const pre=node('pre',JSON.stringify(a.detail||{},null,2));card.append(pre);const row=node('div');row.className='row';
-  for(const [approved,text]of [[true,'确认这一项新建文件'],[false,'拒绝此动作']]){const b=node('button',text);b.className=approved?'primary':'';b.disabled=state.busy||!state.online||(approved&&!a.supported);b.onclick=()=>operation(async()=>{const result=await api('/teams/approve',{taskId:job.id,approvalId:a.id,version:job.version,approved});state.selected=result.task.id;notice(approved?'已提交这一项具体动作的确认。':'已拒绝这一项动作。');});row.append(b);}card.append(row);return card;
+  const card=node('section');card.dataset.approvalExpiry=String(a.expiresAt||0);card.dataset.supported=String(a.supported===true);const clock=node('p');clock.className='approval-clock';card.append(clock);card.append(node('h3',`${a.member} · ${a.title||'未识别动作'}`));if(a.target)card.append(Object.assign(node('p',a.target),{className:'approval-target'}));if(a.reason)card.append(node('p',a.reason));const pre=node('pre',JSON.stringify(a.detail||{},null,2));card.append(pre);const row=node('div');row.className='row';
+  for(const [approved,text]of [[true,'确认这一项新建文件'],[false,'拒绝此动作']]){const b=node('button',text);b.dataset.approve=String(approved);b.className=approved?'primary':'';b.disabled=state.busy||!state.online||(approved&&!a.supported);b.onclick=()=>operation(async()=>{const result=await submitApproval({request:api,owner:state.owner,task:job,approval:a,approved,onReceipt:showApprovalReceipt});if(result)state.selected=result.task.id;});row.append(b);}card.append(row);return card;
  }));
  update($('artifacts'),JSON.stringify([job?.id,job?.artifacts,locked]),()=>job?.artifacts?.length?job.artifacts.map(a=>{const row=node('div');row.className='file';const body=node('div',a.name);body.append(node('small',`${a.bytes} bytes · SHA256 ${a.sha256}`));const b=node('button','下载');b.disabled=locked;b.onclick=()=>download(job,a);row.append(body,b);return row;}):[node('p','暂无通过核验的实际文件。')]);
  $('verification').textContent=job?.verification?.limitation||'';
- $('submit-hint').textContent=state.pending?'重试复用同一请求编号，不重复创建任务。':'后台执行时仍可使用普通聊天。';
+ $('submit-hint').textContent=state.pending?'核对复用原请求编号，不创建第二项任务。':view.blocked?'当前有执行中或待核对的任务，请先处理该任务。':'后台执行时仍可使用普通聊天。';
+ $('approval-expired').hidden=!view.expired;updateCountdowns();
+ let receipt=state.approvalReceipt;try{receipt||=safeApprovalReceipt(JSON.parse(sessionStorage.getItem('lingbo-team-approval-result')));}catch{}renderApprovalReceipt(receipt?.owner===state.owner?receipt:null);
 }
 async function refresh(){
  try{if(!state.token){const boot=await request('/bootstrap');state.token=boot.token;state.defaultOwner=boot.sessionId;state.owner||=state.pending?.owner||explicitSession||boot.sessionId;}
@@ -45,10 +64,11 @@ async function refresh(){
  }catch(error){state.online=false;state.token='';notice(error.message);}render();
 }
 async function operation(fn){if(state.busy||!state.online)return;state.busy=true;render();try{await fn();}catch(e){notice(e.message);}finally{state.busy=false;await refresh();}}
-$('compose').onsubmit=e=>{e.preventDefault();void operation(async()=>{if(!state.pending){state.pending={id:crypto.randomUUID(),owner:state.owner,data:{rootId:$('roots').value,request:$('task-request').value,outputs:$('outputs').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean)}};sessionStorage.setItem('lingbo-team-pending',JSON.stringify(state.pending));}const p=state.pending;if(p.owner!==state.owner)throw Error('提交属于另一会话，请先核对会话状态');let result;try{result=await api('/teams/submit',p.data,{requestId:p.id});}catch(error){if([400,409,413,422,503].includes(error.statusCode)){const status=await api('/teams/status');if(!status.jobs.some(j=>j.requestId===p.id)){state.pending=null;sessionStorage.removeItem('lingbo-team-pending');}}throw error;}state.selected=result.task.id;state.pending=null;sessionStorage.removeItem('lingbo-team-pending');notice('团队任务已保存。需要文件操作确认时会显示具体动作。');});};
+$('compose').onsubmit=e=>{e.preventDefault();void operation(async()=>{if(teamWorkspaceState(state.jobs,state.selected).blocked)throw Error('请先处理现有任务；文件审批在“请确认具体动作”中完成。');if(!state.pending){state.pending={id:crypto.randomUUID(),owner:state.owner,data:{rootId:$('roots').value,request:$('task-request').value,outputs:$('outputs').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean)}};sessionStorage.setItem('lingbo-team-pending',JSON.stringify(state.pending));}const p=state.pending;if(p.owner!==state.owner)throw Error('提交属于另一会话，请先核对会话状态');let result;try{result=await api('/teams/submit',p.data,{requestId:p.id});}catch(error){if([400,409,413,422,503].includes(error.statusCode)){const status=await api('/teams/status');if(!status.jobs.some(j=>j.requestId===p.id)){state.pending=null;sessionStorage.removeItem('lingbo-team-pending');}}throw error;}state.selected=result.task.id;$('new-task').open=false;state.pending=null;sessionStorage.removeItem('lingbo-team-pending');notice('团队任务已保存。需要文件操作确认时会显示具体动作。');});};
 $('grant').onclick=()=>operation(async()=>{await api('/work/permissions',{action:'grant',directory:$('directory').value.trim(),mode:'read',revision:state.permissions.revision});notice('已添加具体资料目录。');});
 $('cancel').onclick=()=>{const job=current();if(job)void operation(async()=>{await api('/teams/control',{action:'cancel',taskId:job.id,version:job.version});notice('已请求取消，请以下方实际状态为准。');});};
 $('reviewed').onchange=()=>render();
+$('review-approval').onclick=()=>{const view=teamWorkspaceState(state.jobs,state.selected);if(!view.target)return;state.selected=view.target;$('reviewed').checked=false;render();$('approvals-card').scrollIntoView({block:'start',behavior:'auto'});$('approvals-card').focus({preventScroll:true});};
 function switchSession(owner){if(!owner||state.pending)throw Error('请先核对尚未确认的提交，再切换对话');state.owner=owner;state.selected=null;state.jobs=[];$('reviewed').checked=false;notice('已关联所选对话，任务没有转移或重发。');}
 $('follow-character').onclick=()=>operation(async()=>{const status=await api('/status');if(!status.activeLingboSessionId)throw Error('角色尚未连接，请先打开角色对话');state.activeSessionId=status.activeLingboSessionId;switchSession(status.activeLingboSessionId);});
 $('standalone').onclick=()=>operation(async()=>switchSession(state.defaultOwner));
@@ -56,4 +76,4 @@ $('runtime-start').onclick=()=>operation(async()=>{await api('/teams/runtime',{a
 $('release').onclick=()=>{const job=current();if(job)void operation(async()=>{await api('/teams/control',{action:'confirm_stopped',taskId:job.id,version:job.version,reviewed:$('reviewed').checked});$('reviewed').checked=false;notice('已解除目录占用，没有重放旧任务。');});};
 async function download(job,file){try{const response=await api(`/teams/artifact/${job.id}/${encodeURIComponent(file.name)}`,undefined,{raw:true}),url=URL.createObjectURL(await response.blob()),a=node('a');a.href=url;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){notice(e.message);}}
 try{const pending=JSON.parse(sessionStorage.getItem('lingbo-team-pending'));if(pending&&typeof pending.id==='string'&&pending.data)state.pending=pending;}catch{}
-let refreshing=false;async function tick(){if(refreshing||state.busy)return;refreshing=true;try{await refresh();}finally{refreshing=false;}}await tick();setInterval(tick,2000);
+let refreshing=false;async function tick(){if(refreshing||state.busy)return;refreshing=true;try{await refresh();}finally{refreshing=false;}}await tick();setInterval(tick,2000);setInterval(updateCountdowns,1000);

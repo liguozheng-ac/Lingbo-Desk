@@ -25,6 +25,15 @@ const events = new Set(['work.snapshot', 'task.snapshot', 'tool.enter', 'tool.re
 const statuses = new Set(['starting', 'running', 'awaiting_approval', 'pause_requested', 'paused', 'cancel_requested', 'cancelled', 'interrupted', 'completed', 'failed'])
 const desktopEvents = new Set(['desktop.monitor_ready', 'desktop.monitor_timeout', 'desktop.monitor_failed', 'desktop.input_sample', 'desktop.renderer_gone', 'desktop.unresponsive', 'desktop.responsive', 'desktop.window_closed', 'desktop.quit_requested', 'desktop.child_gone'])
 export function diagnosticMetadata(event = {}) {
+  if(event.type==='team.approval'){
+    const data=event.data||{},out={type:'team.approval',at:Number.isFinite(event.at)?event.at:Date.now()};
+    if(/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(data.reference||''))out.reference=data.reference;
+    if(['received','acknowledged','rejected','unknown'].includes(data.phase))out.phase=data.phase;
+    if(['APPROVAL_RECEIVED','APPROVAL_ACKNOWLEDGED','APPROVAL_UNKNOWN','APPROVAL_EXPIRED','APPROVAL_STATE_CHANGED','APPROVAL_ACTION_CHANGED','APPROVAL_UNSUPPORTED','APPROVAL_SESSION_MISMATCH','APPROVAL_UNAVAILABLE','APPROVAL_REJECTED'].includes(data.code))out.code=data.code;
+    if(Number.isInteger(data.statusCode)&&data.statusCode>=0&&data.statusCode<=599)out.statusCode=data.statusCode;
+    if(Number.isFinite(data.durationMs)&&data.durationMs>=0)out.durationMs=data.durationMs;
+    return out;
+  }
   const known = events.has(event.type) || desktopEvents.has(event.type), data = event.data || {}, result = { type: known ? event.type : 'other', at: Number.isFinite(event.at) ? event.at : Date.now() }
   if (!known) { if (Number.isSafeInteger(event.sequence)) result.sequence = event.sequence; return result }
   for (const key of ['sequence', 'attempt', 'pid', 'code', 'durationMs', 'bytes', 'chunks', 'version', 'toolCalls', 'count']) {

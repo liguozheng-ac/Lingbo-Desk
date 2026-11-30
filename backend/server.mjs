@@ -34,6 +34,7 @@ import { decodeAudio } from './audio-decoder.mjs';
 import { createTeamFeature } from './executors/team-feature.mjs';
 import {teamContext,teamChatContext,teamChatControl,teamTaskSummary} from './team-chat.mjs';
 import {teamToolNames} from './team-schema.mjs';
+import {approveWithReceipt} from './team-approval.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const workspace = path.resolve(process.env.VOICE_AGENT_WORKSPACE || path.join(root, '..', '.local', 'workspace'));
@@ -166,7 +167,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'" });
       return res.end(fs.readFileSync(path.join(root, 'privacy.html')));
     }
-    if (req.method === 'GET' && ['/team-workspace.mjs', '/workspace.mjs', '/workspace-view.mjs', '/dashboard.mjs', '/personal-dashboard.mjs', '/work-dashboard.mjs', '/service-dashboard.mjs', '/client-api.mjs', '/entry.js'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/team-workspace.mjs', '/team-workspace-view.mjs', '/team-approval-feedback.mjs', '/workspace.mjs', '/workspace-view.mjs', '/dashboard.mjs', '/personal-dashboard.mjs', '/work-dashboard.mjs', '/service-dashboard.mjs', '/client-api.mjs', '/entry.js'].includes(url.pathname)) {
       res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(fs.readFileSync(path.join(root, url.pathname.slice(1))));
     }
@@ -214,7 +215,10 @@ const server = http.createServer(async (req, res) => {
       const value=JSON.parse(await readBody(req,1000));if(value.action!=='start'||!teams.restart||teams.runtime?.mode!=='managed')throw new Error('团队运行操作无效');
       void teams.restart().catch(()=>{});return json(res,202,{runtime:teams.runtime});
     }
-    if (req.method === 'POST' && ['/teams/submit','/teams/approve','/teams/control'].includes(url.pathname)) {
+    if (req.method === 'POST' && url.pathname === '/teams/approve') {
+      const value=JSON.parse(await readBody(req,32000));const result=await approveWithReceipt({service:teams.service,connected:teams.connected&&!changingServices&&!changingModel,owner:sessionId,value,reference:req.headers['x-request-id'],record});return json(res,result.statusCode,result.body);
+    }
+    if (req.method === 'POST' && ['/teams/submit','/teams/control'].includes(url.pathname)) {
       if (!teams.service) throw Object.assign(new Error('团队服务尚未启用，当前资料整理入口仍可使用'),{statusCode:503});
       const value = JSON.parse(await readBody(req,32000));
       if (url.pathname === '/teams/control') {
@@ -222,7 +226,6 @@ const server = http.createServer(async (req, res) => {
         return json(res,200,{task:await (value.action==='cancel'?teams.service.cancel(sessionId,value):teams.service.confirmStopped(sessionId,value))});
       }
       if (!teams.connected || changingServices || changingModel) throw Object.assign(new Error('团队连接暂不可用，请稍后核对状态；未自动重发任务'),{statusCode:409});
-      if (url.pathname === '/teams/approve') return json(res,200,{task:await teams.service.approve(sessionId,value)});
       return json(res,200,{task:teams.service.create(sessionId,String(req.headers['x-request-id']||crypto.randomUUID()),value)});
     }
     if (req.method === 'GET' && url.pathname.startsWith('/teams/artifact/')) {

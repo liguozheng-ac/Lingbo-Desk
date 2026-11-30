@@ -15,6 +15,7 @@ test('real gateway keeps old entry, authenticates team routes, binds approvals a
  const api=async(route,body,owner='owner',requestId='request-1')=>{const r=await fetch(origin+route,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'X-Lingbo-Session':owner,'X-Request-ID':requestId,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,value:await r.json()};};
  assert.equal((await fetch(origin+'/teams/status')).status,401);assert.equal((await fetch(origin+'/teams',{headers:{Origin:'https://example.com'}})).status,403);
  assert.match(await fetch(origin+'/workspace').then(r=>r.text()),/资料整理/);assert.match(await fetch(origin+'/teams').then(r=>r.text()),/请确认具体动作/);
+ assert.equal((await fetch(origin+'/team-workspace-view.mjs')).status,200);
  let status=await wait(()=>api('/teams/status'),r=>r.value.connected);assert.equal(status.value.jobs.length,0);
  const grant=await api('/work/permissions',{action:'grant',directory:cwd,mode:'read',revision:status.value.permissions.revision});assert.equal(grant.status,200);const rootId=grant.value.roots[0].id;
  const submission={rootId,request:'Create a report from synthetic quote',outputs:['report.md']};const created=await api('/teams/submit',submission);assert.equal(created.status,200);const id=created.value.task.id;assert.equal((await api('/teams/submit',submission)).value.task.id,id);
@@ -23,11 +24,13 @@ test('real gateway keeps old entry, authenticates team routes, binds approvals a
  assert.notEqual((await api('/teams/approve',{taskId:id,approvalId:approval.id,version:1,approved:true},'other')).status,200);
  assert.equal(core.calls.filter(c=>c.route.endsWith('/confirm')).length,0);
  assert.notEqual((await api('/work/submit',{request:'Concurrent file operation',rootIds:[rootId]})).status,200);
+ const ref='11111111-2222-4333-8444-555555555555',stale=await api('/teams/approve',{taskId:id,approvalId:approval.id,version:0,approved:true},'owner',ref);assert.equal(stale.status,409);assert.equal(stale.value.error.code,'APPROVAL_STATE_CHANGED');assert.equal(stale.value.error.reference,ref);
  const accepted=await api('/teams/approve',{taskId:id,approvalId:approval.id,version:1,approved:true});assert.equal(accepted.status,200);
  status=await wait(()=>api('/teams/status'),r=>r.value.jobs[0]?.status==='completed');assert.equal(status.value.jobs[0].artifacts.length,1);assert.equal(fs.readFileSync(path.join(cwd,'quote.txt'),'utf8'),'SYNTHETIC_SOURCE');
  const downloaded=await fetch(origin+'/teams/artifact/'+id+'/report.md',{headers:{Authorization:'Bearer '+token,'X-Lingbo-Session':'owner'}});assert.equal(downloaded.status,200);assert.match(await downloaded.text(),/SYNTHETIC FIXTURE/);
  assert.notEqual((await fetch(origin+'/teams/artifact/'+id+'/report.md',{headers:{Authorization:'Bearer '+token,'X-Lingbo-Session':'other'}})).status,200);
  const duplicate=await api('/teams/approve',{taskId:id,approvalId:approval.id,version:1,approved:true});assert.notEqual(duplicate.status,200);assert.equal(core.calls.filter(c=>c.route.endsWith('/confirm')).length,1);
+ const diagnostics=fs.readdirSync(path.join(workspace,'.local/diagnostics')).filter(n=>n.endsWith('.jsonl')).flatMap(n=>fs.readFileSync(path.join(workspace,'.local/diagnostics',n),'utf8').trim().split('\n').map(l=>JSON.parse(l)));assert(diagnostics.some(e=>e.type==='team.approval'&&e.reference===ref&&e.code==='APPROVAL_STATE_CHANGED'));assert(diagnostics.some(e=>e.type==='team.approval'&&e.phase==='acknowledged'));assert.equal(JSON.stringify(diagnostics).includes('SYNTHETIC_SOURCE'),false);
  const second=await api('/teams/submit',{...submission,outputs:['denied.md']},'owner','request-2');assert.equal(second.status,200);
  status=await wait(()=>api('/teams/status'),r=>r.value.jobs.find(j=>j.id===second.value.task.id)?.status==='awaiting_approval');const next=status.value.jobs.find(j=>j.id===second.value.task.id);await api('/teams/approve',{taskId:next.id,approvalId:next.approvals[0].id,version:1,approved:false});await wait(()=>api('/teams/status'),r=>r.value.jobs.find(j=>j.id===next.id)?.status==='finished');assert.equal(fs.existsSync(path.join(cwd,'denied.md')),false);
 });
