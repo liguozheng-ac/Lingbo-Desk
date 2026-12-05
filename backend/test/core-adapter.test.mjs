@@ -7,6 +7,16 @@ test('resume translation retains the session and MCP context; failure never sile
  f.transport.fromAgent({id:2,error:{code:-32602,message:'unknown session'}});assert.match(f.parent.at(-1).error.message,/explicit new context/);assert.equal(f.child.filter(v=>v.method==='session/new').length,0);
 });
 test('permission decisions remain correlated and unchanged',async()=>{const f=fixture();const request={id:'approval-1',method:'session/request_permission',params:{sessionId:'x',toolCall:{toolCallId:'write-1'},options:[{optionId:'reject-once',kind:'reject_once'}]}};f.transport.fromAgent(request);assert.deepEqual(f.parent[0],request);const reply={id:'approval-1',result:{outcome:{outcome:'selected',optionId:'reject-once'}}};await f.transport.fromCore(reply);assert.deepEqual(f.child[0],reply);});
+test('Codex follow-up turns keep the task session; a failed load never spawns a substitute',async()=>{
+ const f=fixture('codex');
+ await f.transport.fromCore({id:1,method:'session/new',params:{cwd:'synthetic',mcpServers:[]}});
+ f.transport.fromAgent({id:1,result:{sessionId:'original'}});
+ for(const id of [2,3])await f.transport.fromCore({id,method:'session/prompt',params:{sessionId:'original',prompt:[{type:'text',text:'synthetic follow-up'}]}});
+ assert.deepEqual(f.child.filter(v=>v.method==='session/prompt').map(v=>v.params.sessionId),['original','original']);
+ await f.transport.fromCore({id:4,method:'session/load',params:{sessionId:'original',cwd:'synthetic',mcpServers:[]}});
+ f.transport.fromAgent({id:4,error:{code:-32602,message:'missing session'}});
+ assert.equal(f.parent.at(-1).error.code,-32602);assert.equal(f.child.filter(v=>v.method==='session/new').length,1);
+});
 test('wider standing modes and unsupported recovery fail closed',async()=>{const f=fixture();await f.transport.fromCore({id:1,method:'session/set_mode',params:{modeId:'full-access'}});assert.equal(f.parent[0].error.code,-32602);await f.transport.fromCore({id:2,method:'session/load',params:{sessionId:'x'}});assert.match(f.parent[1].error.message,/explicit new context/);assert.equal(f.child.length,0);});
 test('MCP setup failure does not degrade to a silently incomplete session',async()=>{const f=fixture('codex',async()=>{throw Error('scope mismatch');});await f.transport.fromCore({id:1,method:'session/new',params:{mcpServers:[]}});assert.equal(f.parent[0].error.code,-32603);assert.equal(f.child.length,0);});
 test('runtime bridge refuses remote origins and incomplete credentials',()=>{assert.equal(runtimeEnv({}),null);assert.throws(()=>runtimeEnv({AIONUI_BASE_URL:'https://example.com',AIONUI_USER_ID:'synthetic',AIONUI_CONVERSATION_ID:'synthetic',AIONUI_RUNTIME_TOKEN:'synthetic'}),/loopback/);});
