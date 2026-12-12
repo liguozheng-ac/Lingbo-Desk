@@ -27,7 +27,7 @@ import { animate, cubicBezier, utils } from 'animejs'
 import { defu } from 'defu'
 import { BrowserWindow, ipcMain, screen } from 'electron'
 import { Mutex } from 'es-toolkit/promise'
-import { isLinux, isMacOS } from 'std-env'
+import { isLinux, isMacOS, isWindows } from 'std-env'
 import { array, number, object, optional, string } from 'valibot'
 
 import icon from '../../../../resources/icon.png?asset'
@@ -41,6 +41,7 @@ import { createWindowContext } from '../../libs/electron/window-context'
 import { setupSettingsPageInvokes } from '../settings/rpc/index.electron'
 import { protectPrivilegedWindowNavigation, setWindowAlwaysOnTop, transparentWindowConfig } from '../shared'
 import { centerWindowOnDisplay, computeCenteredWindowBounds } from '../shared/display'
+import { displayWorkAreas, recoverWindowBounds, restoreWindowPosition, restoreWindowSize, watchWindowPosition } from '../shared/window-position'
 import { hideOnClose } from './hide-on-close'
 import { setupMainWindowElectronInvokes } from './rpc/index.electron'
 
@@ -108,13 +109,11 @@ export async function setupMainWindow(params: {
   setupConfig()
 
   const mainWindowConfig = getConfig().windows?.find(w => w.title === 'Lingbo Desk' && w.tag === 'main')
+  const initialBounds = recoverWindowBounds(mainWindowConfig ?? {}, displayWorkAreas(screen))
 
   const window = new BrowserWindow({
     title: 'Lingbo Desk',
-    width: mainWindowConfig?.width ?? 450.0,
-    height: mainWindowConfig?.height ?? 600.0,
-    x: mainWindowConfig?.x,
-    y: mainWindowConfig?.y,
+    ...initialBounds,
     show: false,
     icon,
     webPreferences: {
@@ -128,6 +127,10 @@ export async function setupMainWindow(params: {
     type: isMacOS ? 'panel' : undefined,
     ...transparentWindowConfig(),
   })
+
+  if (isWindows)
+    restoreWindowSize(window, initialBounds)
+  restoreWindowPosition(window, displayWorkAreas(screen))
 
   if (params.onWindowCreated) {
     params.onWindowCreated(window)
@@ -198,6 +201,7 @@ export async function setupMainWindow(params: {
 
   window.on('resize', () => handleNewBounds(window.getBounds()))
   window.on('move', () => handleNewBounds(window.getBounds()))
+  handleNewBounds(window.getBounds())
 
   // Thanks to [@HeartArmy](https://github.com/HeartArmy) for the tip implementation.
   //
@@ -322,7 +326,7 @@ export async function setupMainWindow(params: {
     if (!boundsBeforeFullscreen || window.isDestroyed())
       return
     fullscreenLog.log(`Leaving fullscreen mode: ${reason}`)
-    const bounds = boundsBeforeFullscreen
+    const bounds = recoverWindowBounds(boundsBeforeFullscreen, displayWorkAreas(screen))
     boundsBeforeFullscreen = undefined
     window.setBounds(bounds)
     applyPin()
@@ -461,6 +465,7 @@ export async function setupMainWindow(params: {
   })
   window.webContents.on('render-process-gone', (_, details) => leaveFullscreen(`the renderer stopped (${details.reason})`))
   window.on('closed', () => stopFullscreenGlide())
+  watchWindowPosition(window, screen, () => leaveFullscreen('display work area changed'))
 
   initScreenCaptureForWindow(window)
 

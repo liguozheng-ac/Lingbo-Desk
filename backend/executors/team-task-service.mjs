@@ -5,6 +5,7 @@ import { atomicJSON, realTarget, hashFile } from '../work-policy.mjs';
 import { bindingHash, mergeCoreTools, approvalContext } from './core-approvals.mjs';
 import { outputNames, inputManifest, verifyTeamArtifacts } from './team-artifacts.mjs';
 import {teamEventSnapshot} from '../team-chat.mjs';
+import {observeTool, recordTransition, teamAlert} from './team-telemetry.mjs';
 
 const terminal = new Set(['completed','finished','cancelled','failed']);
 const ownerId = v => typeof v === 'string' && /^[A-Za-z0-9_:.-]{1,200}$/.test(v);
@@ -14,9 +15,9 @@ const quiet = state => !state.active_run && Array.isArray(state.slot_work) && st
 const conflict = message => Object.assign(new Error(message), { statusCode: 409 });
 
 export class TeamTaskService {
-  constructor(directory, { client, recipe, coordinator, authorizeWorkspace, admission = () => {}, sanitize = v => v, record = () => {}, pollMs = 1000, approvalMs = 120000 } = {}) {
+  constructor(directory, { client, recipe, managed = false, coordinator, authorizeWorkspace, admission = () => {}, sanitize = v => v, record = () => {}, pollMs = 1000, approvalMs = 120000 } = {}) {
     if (!client || !recipe || !coordinator || typeof authorizeWorkspace !== 'function' || !objectId(recipe.leaderId) || !objectId(recipe.workerId) || recipe.leaderId === recipe.workerId) throw new Error('团队任务配置无效');
-    Object.assign(this, { directory, client, recipe, coordinator, authorizeWorkspace, admission, sanitize, record, pollMs, approvalMs });
+    Object.assign(this, { directory, client, recipe, managed, coordinator, authorizeWorkspace, admission, sanitize, record, pollMs, approvalMs });
     this.jobs = new Map(); this.leases = new Map(); this.tools = new Map(); this.locks = new Map(); this.eventKeys = new Map(); this.warnings = []; this.closing = false;
     fs.mkdirSync(directory, { recursive: true });
     for (const name of fs.readdirSync(directory)) {
@@ -36,9 +37,18 @@ export class TeamTaskService {
     }
   }
   write(job) { job.updatedAt = now(); atomicJSON(path.join(this.directory, job.id + '.json'), job); }
-  publish(job) { this.write(job); const data=teamEventSnapshot(job),key=JSON.stringify(data);if(this.eventKeys.get(job.id)===key)return;this.eventKeys.set(job.id,key);try { this.record({ type: 'team.snapshot', at: Date.now(), data }); } catch {} }
+  publish(job) {
+    recordTransition(job, now());
+    this.write(job);
+    const data = teamEventSnapshot(job), key = JSON.stringify(data);
+    if (this.eventKeys.get(job.id) === key) return;
+    this.eventKeys.set(job.id,key);
+    try { this.record({ type:'team.snapshot', at:Date.now(), data, alert:teamAlert(job) }); } catch {}
+  }
   snapshot(job) {
-    return structuredClone({ id: job.id, kind: job.kind, sessionId: job.sessionId, requestId: job.requestId, request: job.request, rootId: job.rootId, cwd: job.cwd, outputs: job.outputs, status: job.status, version: job.version, uncertain: job.uncertain, runtimeStopped: job.runtimeStopped, error: job.error, createdAt: job.createdAt, updatedAt: job.updatedAt, approvals: job.approvals || [], artifacts: job.verification?.artifacts || [], verification: job.verification, events: job.events, progress: job.progress || [], result: job.result || '', members: job.members.map(m => ({ name: m.name, role: m.role })) });
+    return structuredClone({ id: job.id, kind: job.kind, sessionId: job.sessionId, requestId: job.requestId, request: job.request, rootId: job.rootId, cwd: job.cwd, outputs: job.outputs, status: job.status, version: job.version, uncertain: job.uncertain, runtimeStopped: job.runtimeStopped, error: job.error, createdAt: job.createdAt, updatedAt: job.updatedAt, approvals: job.approvals || [], artifacts: job.verification?.artifacts || [], verification: job.verification, events: job.events,
+      managed: job.managed, transitions: job.transitions || [], trace: job.trace || [], dispatched: job.sendState === 'acknowledged' && !!job.runId,
+      progress: job.progress || [], result: job.result || '', members: job.members.map(m => ({ name: m.name, role: m.role })) });
   }
   list(owner) { return [...this.jobs.values()].filter(j => j.sessionId === owner).map(j => this.snapshot(j)); }
   find(owner, id) { const job = this.jobs.get(id); if (!job || job.sessionId !== owner) throw new Error('当前会话没有这个团队任务'); return job; }
@@ -64,7 +74,7 @@ export class TeamTaskService {
     if (typeof cwd !== 'string' || !path.isAbsolute(cwd) || !fs.statSync(realTarget(cwd)).isDirectory()) throw new Error('请选择已授权的具体资料目录');
     const inputs = inputManifest(cwd, outputs), id = 'team-' + crypto.randomUUID();
     const release = this.coordinator.tryAcquire(id, [cwd]); if (!release) throw conflict('资料目录已被其他任务占用');
-    const job = { schema: 1, kind: 'team', id, sessionId: owner, requestId, fingerprint, rootId, cwd, request, outputs, inputs, status: 'queued', version: 1, runtimeStopped: true, uncertain: false, teamId: null, runId: null, members: [], sendState: 'not_sent', decisions: {}, fileEvidence: [], events: [], approvals: [], createdAt: now() };
+    const job = { schema: 1, kind: 'team', managed:this.managed, id, sessionId: owner, requestId, fingerprint, rootId, cwd, request, outputs, inputs, status: 'queued', version: 1, runtimeStopped: true, uncertain: false, teamId: null, runId: null, members: [], sendState: 'not_sent', decisions: {}, fileEvidence: [], events: [], approvals: [], createdAt: now() };
     this.jobs.set(id, job); this.leases.set(id, release);
     try { this.publish(job); } catch (e) { this.jobs.delete(id); this.release(job); throw e; }
     queueMicrotask(() => { void this.lock(job, () => this.start(job)); });
@@ -117,7 +127,9 @@ export class TeamTaskService {
     for (const member of job.members) {
       const messages = await this.client.conversationMessages(member.conversation_id);
       const known = mergeCoreTools(messages, maps.get(member.conversation_id)); maps.set(member.conversation_id, known);
+      const observedAt = now();
       for (const [callId, tool] of known) {
+        observeTool(job, member, callId, tool, observedAt);
         if (tool.status !== 'completed' || !['write','read'].includes(tool.title) || typeof tool.input?.file_path !== 'string') continue;
         let target; try { target = realTarget(path.resolve(job.cwd, tool.input.file_path)); } catch { continue; }
         if (job.outputs.some(n => target === path.join(job.cwd,n)) && !job.fileEvidence.some(e => e.conversation === member.conversation_id && e.callId === callId)) job.fileEvidence.push({ conversation: member.conversation_id, callId, operation: tool.title, path: target });
@@ -208,13 +220,16 @@ export class TeamTaskService {
       job.status = 'finished'; job.runtimeStopped = true; job.version++; job.error = '已按人工核对解除占用，未重放旧任务；如需新工作请另建任务'; this.publish(job); this.release(job); return this.snapshot(job);
     });
   }
-  artifact(owner,id,name) {
+  checkedArtifactPath(owner,id,name) {
     const job = this.find(owner,id); this.workspace(job);
     if (typeof name !== 'string' || path.basename(name) !== name || !job.outputs.includes(name)) throw new Error('产物文件名无效');
     const receipt = job.verification?.artifacts?.find(a => a.name === name); if (!receipt) throw new Error('此文件没有通过产物核验');
     const file = realTarget(path.join(job.cwd,name)), stat = fs.statSync(file);
     if (!stat.isFile() || stat.size !== receipt.bytes || stat.size > 10*1024*1024 || hashFile(file) !== receipt.sha256) throw conflict('产物在核验后发生变化，请重新核对');
-    return fs.readFileSync(file);
+    return file;
+  }
+  artifact(owner,id,name) {
+    return fs.readFileSync(this.checkedArtifactPath(owner,id,name));
   }
   async close() {
     this.closing = true; clearTimeout(this.timer); this.timer = null;

@@ -70,6 +70,7 @@ describe('createConfig', () => {
       readFileSync: () => '',
     }))
     vi.doMock('node:fs/promises', () => ({
+      rm: vi.fn(async () => {}),
       copyFile: vi.fn(async () => {}),
       mkdir: mkdirMock,
       rename: renameMock,
@@ -84,6 +85,8 @@ describe('createConfig', () => {
     config.setup()
     config.update({ value: 1 })
     config.update({ value: 2 })
+    await vi.waitFor(() => expect(writeCoordinator.calls).toBe(1))
+    writeCoordinator.release()
 
     /**
      * @example
@@ -131,6 +134,7 @@ describe('createConfig', () => {
       readFileSync: (path: string) => files.get(path),
     }))
     vi.doMock('node:fs/promises', () => ({
+      rm: vi.fn(async () => {}),
       copyFile: vi.fn(async () => {}),
       mkdir: vi.fn(async () => {}),
       rename: vi.fn(async (from: string, to: string) => {

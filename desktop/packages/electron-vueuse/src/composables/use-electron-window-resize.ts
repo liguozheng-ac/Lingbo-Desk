@@ -3,39 +3,19 @@ import type { ResizeDirection } from '@lingbo/electron-eventa'
 import { electron } from '@lingbo/electron-eventa'
 
 import { useElectronEventaInvoke } from './use-electron-eventa-context'
+import { beginWindowResize } from './window-resize-session'
 
 export function useElectronWindowResize() {
   const isWindows = useElectronEventaInvoke(electron.app.isWindows)
   const resizeWindow = useElectronEventaInvoke(electron.window.resize)
 
-  const handleResizeStart = async (e: MouseEvent, direction: ResizeDirection) => {
-    if (!await isWindows())
-      return
-
-    e.preventDefault()
-    e.stopPropagation()
-
-    let lastX = e.screenX
-    let lastY = e.screenY
-
-    const handleMouseMove = (moveEvent: MouseEvent) => {
-      const deltaX = moveEvent.screenX - lastX
-      const deltaY = moveEvent.screenY - lastY
-
-      if (deltaX !== 0 || deltaY !== 0) {
-        void resizeWindow({ deltaX, deltaY, direction })
-        lastX = moveEvent.screenX
-        lastY = moveEvent.screenY
-      }
-    }
-
-    const handleMouseUp = () => {
-      document.removeEventListener('mousemove', handleMouseMove)
-      document.removeEventListener('mouseup', handleMouseUp)
-    }
-
-    document.addEventListener('mousemove', handleMouseMove)
-    document.addEventListener('mouseup', handleMouseUp)
+  let stop: (() => void) | undefined
+  const handleResizeStart = (e: MouseEvent, direction: ResizeDirection) => {
+    stop?.()
+    const stopSession = beginWindowResize(e, isWindows, (deltaX, deltaY) => {
+      void resizeWindow({ deltaX, deltaY, direction }).catch(() => stopSession())
+    }, document, window)
+    stop = stopSession
   }
 
   return {

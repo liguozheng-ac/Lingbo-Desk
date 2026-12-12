@@ -88,7 +88,13 @@ const tasks = new ReportTaskService(path.join(run, 'tasks'), record, Number(proc
 const teams = await createTeamFeature(local, { authorizeWorkspace: rootId => {
   const grant = workPolicy.state.roots.find(r=>r.id===rootId); if (!grant) throw new Error('资料目录授权不存在或已撤销');
   return workPolicy.resolve({output:path.join(local,'team-output-boundary'),rootIds:[rootId]},grant.path);
-}, admission:()=>{tasks.ensureAvailable();work.ensureAvailable();}, sanitize:value=>clean(value), record });
+}, admission:()=>{tasks.ensureAvailable();work.ensureAvailable();}, sanitize:value=>clean(value), record:({alert, ...event})=>{
+  record(event);
+  if (alert && process.connected && process.send) {
+    const {id, sessionId, artifactCount} = event.data;
+    process.send({type:'lingbo.team.alert', alert, id, sessionId, artifactCount}, () => {});
+  }
+} });
 const settingsFile = path.join(local, 'settings.json');
 const loadedSettings = loadSettings(settingsFile);
 const defaultSessionId = 'lingbo-personal-validation';
@@ -167,7 +173,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'" });
       return res.end(fs.readFileSync(path.join(root, 'privacy.html')));
     }
-    if (req.method === 'GET' && ['/team-workspace.mjs', '/team-workspace-view.mjs', '/team-approval-feedback.mjs', '/workspace.mjs', '/workspace-view.mjs', '/dashboard.mjs', '/personal-dashboard.mjs', '/work-dashboard.mjs', '/service-dashboard.mjs', '/client-api.mjs', '/entry.js'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/team-monitor.mjs','/team-workspace.mjs', '/team-workspace-view.mjs', '/team-approval-feedback.mjs', '/workspace.mjs', '/workspace-view.mjs', '/dashboard.mjs', '/personal-dashboard.mjs', '/work-dashboard.mjs', '/service-dashboard.mjs', '/client-api.mjs', '/entry.js'].includes(url.pathname)) {
       res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(fs.readFileSync(path.join(root, url.pathname.slice(1))));
     }
@@ -198,7 +204,10 @@ const server = http.createServer(async (req, res) => {
     if (workerRoute) url.pathname = '/v1/chat/completions';
     const sessionId = String(req.headers['x-lingbo-session'] || defaultSessionId);
     if (!/^[A-Za-z0-9_:.-]{1,200}$/.test(sessionId)) throw new Error('会话编号无效');
-    if (req.method === 'GET' && url.pathname === '/teams/status') return json(res,200,{enabled:teams.enabled,connected:teams.connected,warning:teams.warning,runtime:teams.runtime||null,activeSessionId:activeLingboSessionId,jobs:teams.service?.list(sessionId)||[],permissions:workPolicy.state,warnings:teams.service?.warnings||[]});
+    if (req.method === 'GET' && url.pathname === '/teams/status') return json(res,200,{enabled:teams.enabled,connected:teams.connected,warning:teams.warning,runtime:teams.runtime||null,activeSessionId:activeLingboSessionId,jobs:teams.service?.list(sessionId)||[],
+      monitor:{ uptime:Math.round(process.uptime()), gatewayMiB:Math.round(process.memoryUsage().rss/1048576),
+        requests:models.active, reveal:!!process.connected && process.env.LINGBO_NATIVE_WORKSPACE==='1' },
+      permissions:workPolicy.state,warnings:teams.service?.warnings||[]});
     if (['GET','POST'].includes(req.method) && url.pathname === '/teams/chat-context') {
       if(req.method==='POST'&&Object.keys(JSON.parse(await readBody(req,1000))).length)throw new Error('团队上下文查询不接受动作参数');
       return json(res,200,teamContext({feature:teams,owner:sessionId,roots:workPolicy.state.roots}));
@@ -227,6 +236,16 @@ const server = http.createServer(async (req, res) => {
       }
       if (!teams.connected || changingServices || changingModel) throw Object.assign(new Error('团队连接暂不可用，请稍后核对状态；未自动重发任务'),{statusCode:409});
       return json(res,200,{task:teams.service.create(sessionId,String(req.headers['x-request-id']||crypto.randomUUID()),value)});
+    }
+    if (req.method === 'POST' && url.pathname === '/teams/reveal') {
+      if (requestOrigin !== origin || req.headers['sec-fetch-site'] !== 'same-origin')
+        return json(res,403,{error:{message:'请从本机团队任务台打开文件夹'}});
+      if (!teams.service || !process.connected || !process.send || process.env.LINGBO_NATIVE_WORKSPACE !== '1')
+        throw new Error('请在桌面版中打开文件夹');
+      const {taskId,name} = JSON.parse(await readBody(req,1500));
+      const file = teams.service.checkedArtifactPath(sessionId,taskId,name);
+      await new Promise((resolve,reject) => process.send({type:'lingbo.team.reveal',file},err=>err ? reject(err) : resolve()));
+      return json(res,202,{requested:true});
     }
     if (req.method === 'GET' && url.pathname.startsWith('/teams/artifact/')) {
       const parts=url.pathname.split('/'); if(parts.length!==5||!teams.service)throw new Error('团队产物不存在');const name=decodeURIComponent(parts[4]);

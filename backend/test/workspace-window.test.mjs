@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { createWorkspaceWindow } from '../../desktop/launcher/workspace-window.mjs';
+import { createWorkspaceWindow, createTeamAlerts } from '../../desktop/launcher/workspace-window.mjs';
 
 function fixture({ fail = false } = {}) {
   const windows = []; let loads = 0, quits = 0, characterShows = 0, closing = false;
@@ -28,4 +28,60 @@ test('workspace denies external navigation, new windows and webviews without wea
 test('failed window load is cleaned up and can be retried; non-loopback origins are rejected', async () => {
   const f = fixture({fail:true}); await assert.rejects(f.controller.open(),/load failed/); assert.equal(f.windows[0].destroyed,true); await assert.rejects(f.controller.open(),/load failed/); assert.equal(f.windows.length,2);
   for (const origin of ['https://example.com','file:///C:/','http://localhost:3850','http://127.0.0.1:3850/path']) assert.throws(()=>createWorkspaceWindow({origin}),/Invalid/);
+});
+
+test('a team notification replaces the previous one without stealing focus and routes only its own task',async()=>{
+  const opened=[],windows=[];
+  class Toast extends EventEmitter {
+    constructor(options){
+      super();
+      assert.equal(options.focusable,false);
+      assert.equal(options.webPreferences.sandbox,true);
+      this.webContents=new EventEmitter();
+      this.webContents.setWindowOpenHandler=fn=>{this.popup=fn;};
+      windows.push(this);
+    }
+    async loadURL(url){ this.url=decodeURIComponent(url); }
+    showInactive(){ this.shown=true; }
+    destroy(){ this.destroyed=true; }
+    isDestroyed(){ return !!this.destroyed; }
+    click(url){
+      let prevented=false;
+      this.webContents.emit('will-navigate',{preventDefault(){prevented=true;}},url);
+      assert.equal(prevented,true);
+    }
+  }
+  const alerts=createTeamAlerts({BrowserWindow:Toast,screen:{getPrimaryDisplay:()=>({workArea:{width:1280,height:800,x:0,y:0}})},openTeam:m=>opened.push(m),isClosing:()=>false});
+  const item={id:'team-'+crypto.randomUUID(),sessionId:'private-session',alert:'accepted'};
+  try {
+    await alerts.show(item);
+    assert.equal(windows[0].shown,true);
+    assert.equal(windows[0].url.includes(item.sessionId),false);
+    assert.equal(windows[0].url.includes(item.id),false);
+    assert.equal(windows[0].popup().action,'deny');
+    const review={...item,alert:'review'};
+    await alerts.show(review);
+    assert.equal(windows[0].destroyed,true);
+    windows[0].click('https://lingbo.invalid/view');
+    assert.equal(opened.length,0);
+    windows[1].click('https://lingbo.invalid/view');
+    assert.deepEqual(opened,[review]);
+    await alerts.show({...item,alert:'delivered'});
+    windows[2].click('https://example.com/');
+    assert.equal(windows[2].destroyed,true);
+    assert.equal(opened.length,1);
+  } finally { alerts.close(); }
+});
+
+test('clicking a notification reuses the existing workspace and selects its owner and task',async()=>{
+  const f=fixture(),w=await f.controller.open();
+  w.webContents.getURL=()=>w.url;
+  const task={id:'team-'+crypto.randomUUID(),sessionId:'actor:1',alert:'delivered'};
+  assert.equal(await f.controller.open(task),w);
+  const url=new URL(w.url);
+  assert.equal(url.searchParams.get('task'),task.id);
+  assert.equal(url.searchParams.get('focus'),'delivered');
+  assert.equal(f.windows.length,1);
+  assert.equal(await f.controller.open(task),w);
+  assert.equal(f.counts().loads,2);
 });

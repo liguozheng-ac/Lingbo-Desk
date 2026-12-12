@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'">
+<title>聆泊 · Agent 执行监视器</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#0c1017;--line:#29303e;--muted:#a2aec3;--a:#b5a1ff;--b:#53dcb9;--warm:#fac27c;--mono:'Cascadia Mono',Consolas,monospace}
+body{margin:0;background:radial-gradient(ellipse at 0 0,#191b2e,transparent 56%),var(--bg);color:#edf2fc;font:15px 'Segoe UI','Microsoft Yahei',sans-serif;min-height:100vh}
+main{max-width:1660px;margin:auto;padding:clamp(16px,2.7vw,46px)}
+.flex,header,.row,.title,.step,.controls,footer,.space{display:flex;align-items:center;gap:12px}
+header,.space,footer{justify-content:space-between}
+header{padding-bottom:20px;border-bottom:1px solid var(--line)}
+.brand{font-size:22px;letter-spacing:-.5px;font-weight:650}
+.logo{display:flex;justify-content:center;align-items:center;gap:3px;background:#9b82ff;color:#151429;width:36px;height:36px;border-radius:11px}
+.logo i{height:10px;width:3px;background:currentColor;border-radius:5px}
+.logo i:nth-child(2){height:22px}.logo i:nth-child(3){height:16px}
+small,.muted,footer{font-size:13px;color:var(--muted)}
+.id,time,code{font:14px var(--mono);color:var(--muted)}
+.badge{display:inline-flex;align-items:center;gap:8px;color:var(--warm);background:#302821;border:1px solid #604634;border-radius:8px;padding:6px 12px;font-size:14px}
+.badge.live{color:var(--b);border-color:#2c584f;background:#142f2c}
+h1{font-size:clamp(25px,2.4vw,39px);line-height:1.3;letter-spacing:-.6px;margin:0;font-weight:650}h2{font-size:23px;margin:0}h3{font-size:16px;margin:0}
+.hero{margin:25px 0}.hero .muted{margin-top:10px}
+.grid{display:grid;grid-template-columns:1fr 1fr .9fr;gap:16px}
+article,.timeline,details{background:#131923;border:1px solid var(--line);border-radius:18px;min-width:0;overflow:hidden}
+article{padding:20px 21px 13px;position:relative}
+.head{margin:0 0 17px;min-height:64px}
+.icon{border-radius:12px;width:45px;height:45px;display:grid;place-items:center;font:bold 21px var(--mono);background:color-mix(in srgb,currentColor 11%,transparent)}
+.codex,.codex .title .icon{--accent:var(--a)}.dsh{--accent:var(--b)}.disk{--accent:#82befc}
+.icon,.accent{color:var(--accent)}
+.log{height:318px;overflow:auto;scrollbar-width:thin;scrollbar-color:#384253 transparent}
+.row{border-top:1px solid var(--line);min-height:63px;padding:9px 2px;gap:11px}
+.row>div:nth-child(2){flex:1;min-width:0}
+.row strong{font-size:15px;font-weight:560}.row code{display:block;font-size:13px;line-height:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+time{font-size:13px;align-self:flex-start;padding-top:4px}
+.flag{font-size:12px;white-space:nowrap;color:var(--muted)}
+.ok{color:var(--b)}.warn{color:var(--warm)}.bad{color:#ff998f}
+.sub{padding-top:13px;margin-top:3px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);min-height:38px}
+.file{gap:9px}.file .ico{border:1px solid #415370;background:#1d2a3e;font:bold 12px var(--mono);padding:8px 5px;border-radius:6px;color:#9dcfff}
+.proof{margin-top:10px;background:#0e141e;border-radius:12px;padding:14px}
+.proof .space{margin:7px 0;font-size:13px}
+.proof code{font-size:12px}
+.timeline{padding:19px 24px;margin-top:17px}
+button{font:inherit;color:inherit;cursor:pointer;background:#212a3b;border:1px solid #35415a;border-radius:9px;padding:9px 18px}
+button:hover{border-color:var(--a)}button:disabled{opacity:.5;cursor:default}
+#play{background:#c4b4ff;color:#16152b;border:0;min-width:108px;font-weight:650}
+input{flex:1;min-width:50px;accent-color:#bcabff;cursor:pointer}
+.steps{display:flex;flex-wrap:wrap;gap:9px;margin-top:16px}
+.step{font-size:14px;flex:1;justify-content:center;padding:10px 6px;background:transparent;white-space:nowrap}
+.step.on{color:#cabfff;background:#29233e;border-color:#7762b2}
+.step time{align-self:center;padding:0;color:inherit}
+.now{font-size:17px;font-weight:600}
+.controls{margin-top:17px}
+details{padding:12px 20px;margin-top:15px;font-size:14px;color:#bdc9dd;line-height:1.8}
+summary{cursor:pointer}details code{overflow-wrap:anywhere;color:#adcfff}footer{margin-top:16px;flex-wrap:wrap}
+#notice{margin:32px auto;max-width:900px;background:#362822;padding:16px;color:#fed3aa;border-radius:12px}
+[hidden]{display:none!important}
+@media(max-width:1120px){.grid{grid-template-columns:1fr 1fr}.disk{grid-column:span 2}.disk .log{height:auto;display:grid;grid-template-columns:1fr 1fr;gap:0 20px}.disk .proof{grid-column:2;grid-row:1/span 3}.step{min-width:142px}}
+@media(max-width:760px){.grid,.disk .log{display:block}article{margin:12px 0}.brand{font-size:18px}.hide{display:none}header,.controls,.hero,.space{flex-wrap:wrap}.head{flex-wrap:nowrap}.log{height:260px}.step{font-size:13px}.timeline{padding:15px}.id{font-size:13px}.row strong{font-size:14px}}
+@media(min-width:1121px) and (max-height:970px){
+ main{padding:19px 26px}header{padding-bottom:12px}.hero{margin:17px 0}article{padding:15px 18px 10px}.head{margin-bottom:9px;min-height:53px}.timeline{padding:14px 20px;margin-top:12px}.steps,.controls{margin-top:12px}
+}
+@media(min-width:1121px) and (max-height:830px){
+ main{padding:12px 18px}.hero{margin:10px 0}.hero .muted{margin-top:5px}h1{font-size:26px}h2{font-size:20px}
+ article{padding:11px 14px 8px}.head{min-height:46px;margin-bottom:6px}
+ .log{height:266px}.row{min-height:53px;padding:5px 0}.proof{margin-top:5px;padding:6px 11px}.proof .space{margin:5px 0}
+ .sub{min-height:30px;padding-top:8px}.timeline{padding:10px 16px}.steps,.controls{margin-top:9px}.step{padding:8px 3px;gap:7px}
+}
+</style>
+<main>
+<header><div class="flex"><div class="logo"><i></i><i></i><i></i><i></i></div><span class="brand">Lingbo Desk</span><span class="muted hide">／　独立执行监视器</span></div><div class="flex"><span class="id" id="task"></span><span class="badge" id="mode">等待数据</span></div></header>
+<div id="notice" hidden></div>
+<div id="view" hidden>
+<div class="space hero"><div><h1 id="headline"></h1><div class="muted" id="caption"></div></div><div class="flex"><span class="muted" id="date"></span><span id="stamp" style="font:26px var(--mono)"></span></div></div>
+<div class="grid">
+<article class="codex"><div class="space head"><div class="title"><span class="icon">&gt;_</span><div><h2>Codex</h2><small>协调员 · 原生会话</small></div></div><code id="cis"></code></div><div class="log" id="codex"></div><div class="sub" id="cproc"></div></article>
+<article class="dsh"><div class="space head"><div class="title"><span class="icon">DS</span><div><h2>DSH</h2><small>执行员 · Harness 会话</small></div></div><code id="dis"></code></div><div class="log" id="dsh"></div><div class="sub" id="dproc"></div></article>
+<article class="disk"><div class="space head"><div class="title"><span class="icon">#</span><div><h2>工作目录</h2><small id="filehint">只读检查</small></div></div><code>SHA-256</code></div><div class="log" id="files"></div><div class="sub" id="disknote"></div></article>
+</div>
+<div class="timeline">
+<div class="space"><span id="now" class="now"></span><span class="muted" id="span"></span></div>
+<div class="controls" id="controls"><button id="play">▶ 回放</button><input type="range" min="0" max="1000" value="1000" id="seek" aria-label="回放时间"><span class="id" id="elapsed"></span><button id="speed">4×</button></div>
+<div class="steps" id="steps"></div>
+</div>
+<details><summary>查看原生日志来源和完整 SHA-256</summary>
+<div id="audit"></div>
+<p>Codex 取自原生 rollout。将工具调用与同一任务、同一角色的工作台记录按工具名和 12 秒内的时间差配对。调用时间来自原生会话，完成状态由任务台账补充。DSH 取自独立的 session.v4.jsonl.zstd，按调用编号配对请求和结果。消息只显示收发动作，不推断收件人是否已读。</p>
+<p>会话编号通过 Core 的 ACP 映射读取并与日志头、工作目录核对。PID 只表示该机器上的适配器子进程，不能单独证明任务归属。磁盘检查不评估报告内容是否正确。此页为只读观测，无法证明日志未被人为修改。</p>
+</details>
+<footer><span>只读采集　·　时间统一为北京时间　·　不显示对话内容、工具参数或完整路径</span><span id="foot"></span></footer>
+</div></main>
+<script>
+const embedded=/*DATA*/null
+const $=id=>document.getElementById(id)
+const put=(id,t)=>$(id).textContent=t
+const node=(tag,t,cls='')=>{let n=document.createElement(tag);n.textContent=t;n.className=cls;return n}
+const clock=t=>new Date(t+28800000).toISOString().slice(11,19)
+const date=t=>new Date(t+28800000).toISOString().slice(0,10)
+const mm=t=>[Math.floor(t/60000),Math.floor(t/1000)%60].map(x=>String(x).padStart(2,'0')).join(':')
+const label={team_members:'查看成员',team_task_list:'检查任务板',team_task_create:'创建子任务',team_task_update:'更新任务板',team_send_message:'发送团队消息',team_read_messages:'读取团队消息',read:'读取',write:'写入',approval:'写入审批'}
+const status={queued:'已排队',starting:'正在启动',running:'团队执行中',awaiting_approval:'等待确认',completed:'已完成',finished:'结束，交付未核验',failed:'失败',cancelled:'已取消',cancel_requested:'正在停止',interrupted:'中断待核对',call:'已调用',asked:'待审批',allowed:'单次放行',other:'已决策'}
+const tone=s=>['completed','allowed','present'].includes(s)?'ok':s==='failed'?'bad':'warn'
+let data,t,playing=false,speed=4,prev=0,isReplay=false,lastKey=''
+function agent(who,events){
+ const area=$(who),before=area.scrollTop,keep=area.scrollHeight-area.clientHeight-before>7
+ const logs=[]
+ for(const e of events){
+  if(e.source!==who && e.role!==who)continue
+  if(e.source==='core'||(who==='dsh'&&['completed','failed'].includes(e.state))){
+   const prev=logs.findLast(l=>l.op===e.op&&l.state==='call'&&l.key===e.key&&l.ref===e.ref)
+   if(prev){prev.state=e.state;prev.until=e.at;continue}
+  }
+  logs.push({...e})
+ }
+ const rows=logs.map(e=>{
+  const r=node('div','','row'),c=node('div',''),f=data.files.find(f=>f.key===e.key)
+  const name=label[e.op]+(f?' '+f.label:'')
+  c.append(node('strong',name),node('code',e.op==='approval'?'approval/'+(e.state==='asked'?'asked':'decided'):e.op))
+  r.append(node('time',clock(e.at)),c,node('span',status[e.state],'flag '+tone(e.state)))
+  if(e.until)r.title='返回时间 '+clock(e.until)
+  return r
+ })
+ if(!rows.length)rows.push(node('div',data.sources[who]?'该时刻尚无匹配的工具调用':'尚未匹配到原生会话','row muted'))
+ area.replaceChildren(...rows)
+ area.scrollTop=keep&&!playing?before:area.scrollHeight
+ const code=who==='codex'?'c':'d'
+ put(code+'is',data.sources[who]?'#'+data.sources[who]:'待匹配')
+ const pid=data.processIds?.[who]
+ put(code+'proc',isReplay?'历史记录 · 无同步 PID 快照':pid?.length?'Windows 进程 PID  '+pid.join(' / '):pid?'未观察到匹配进程':'PID 暂不可用')
+}
+function files(){
+ const area=$('files');area.replaceChildren()
+ const ready=!isReplay||t>=data.end
+ put('filehint',isReplay?'原生事件与事后校验':'磁盘只读采样')
+ for(const f of data.files){
+  const out=f.key[0]==='o'
+  const r=node('div','','row file'),c=node('div','')
+  let detail=out?'已声明':'输入资料',flag='待检查',cls='muted'
+  if(ready){
+   if(f.state==='present'){
+    detail=f.bytes.toLocaleString('en-US')+' B · '+f.sha.slice(0,10)
+    flag=!f.expected?'已发现':f.sha===f.expected?'一致':'已变化';cls=f.sha===f.expected?'ok':'warn'
+   }else flag=f.state==='absent'?'未找到':'不可读取'
+  }else if(out){
+   flag=f.write?.readAt<=t?'已读回':f.write?.at<=t?'写入成功':'待写入'
+   cls=f.write?.at<=t?'ok':'muted'
+  }else flag='源文件'
+  c.append(node('strong',f.label),node('code',detail))
+  r.append(node('span',out?'OUT':'IN','ico'),c,node('span',flag,'flag '+cls))
+  area.append(r)
+ }
+ const out=data.files.filter(f=>f.key[0]==='o')
+ const check=fn=>out.length>0&&out.every(f=>fn(f))
+ const box=node('div','','proof')
+ const results=[
+ ['写入授权',data.events.some(e=>e.op==='approval'&&e.state==='allowed'&&e.at<=t)?'单次放行':'暂无放行记录'],
+ ['写入后读回',check(f=>f.write?.readAt<=t)?'已读回':'待核对'],
+ ['写入内容与磁盘',!ready?'到结尾核验':check(f=>f.write?.sha&&f.write.sha===f.sha)?'一致':check(f=>f.write?.sha&&f.sha)?'不一致':'证据不足']]
+ for(const [k,v] of results){
+  const r=node('div','','space');r.append(node('span',k,'muted'),node('span',v,['单次放行','一致','已读回'].includes(v)?'ok':'warn'));box.append(r)
+ }
+ area.append(box)
+ const c=data.changes?.at(-1)
+ put('disknote',isReplay?'磁盘快照采自回放生成时':c?clock(c.at)+'  '+data.files.find(f=>f.key===c.key)?.label+' · '+({present:'检测到新建或变化',absent:'不再存在',unavailable:'读取受限'}[c.state]):'正在检查指定文件 · 尚无变化')
+}
+
+function jump(at){playing=false;t=at;lastKey='';for(const x of ['codex','dsh'])$(x).scrollTop=100000;draw()}
+function draw(){
+ const elapsed=t-data.start,total=data.end-data.start
+ put('stamp',clock(t));put('elapsed',mm(elapsed)+' / '+mm(total))
+ $('seek').value=Math.round(1000*elapsed/Math.max(1,total))
+ put('play',playing?'Ⅱ 暂停':t>=data.end?'▶ 回放':'▶ 继续')
+ const events=data.events.filter(e=>e.at<=t)
+ const key=[events.length,t>=data.end,playing,data.observed].join(':')
+ if(key===lastKey)return
+ lastKey=key
+ let stage=events.findLast(e=>e.op==='status')?.state||'queued'
+ if(stage==='awaiting_approval' && events.findLast(e=>e.op==='approval')?.state==='allowed')stage='running'
+ if(stage==='running' && events.findLast(e=>e.op==='approval')?.state==='asked')stage='awaiting_approval'
+ const verified=data.verified&&data.sources.codex&&data.sources.dsh&&data.files.length&&data.files.every(f=>f.sha&&f.expected===f.sha)&&data.files.some(f=>f.write)&&data.files.filter(f=>f.key[0]==='o').every(f=>f.write?.sha===f.sha&&f.write?.readAt&&f.write?.approved)
+ put('headline',stage==='completed'&&t>=data.end&&verified?'已交付，写入内容与磁盘文件一致':stage==='completed'?'任务已结束，查看文件核验状态':status[stage])
+ put('caption',data.sources.codex&&data.sources.dsh?'已匹配两份原生会话日志　／　'+data.files.filter(f=>f.key[0]==='i').length+' 份输入，'+data.files.filter(f=>f.key[0]==='o').length+' 份预期产物':'等待原生会话匹配 · 不使用工作台状态代替原生日志')
+ agent('codex',events);agent('dsh',events);files()
+ const chapters=[
+ ['派单',e=>e.op==='team_task_create'&&e.source==='codex'],
+ ['读资料',e=>e.op==='read'&&e.state==='completed'&&e.key?.startsWith('i')],
+ ['写入失败',e=>e.op==='write'&&e.state==='failed'],
+ ['待审批',e=>e.state==='asked'],
+ ['单次授权',e=>e.state==='allowed'],
+ ['读回',e=>e.op==='read'&&e.state==='completed'&&e.key?.startsWith('o')],
+ ['结束',e=>e.op==='status'&&['completed','failed','cancelled','finished'].includes(e.state)]]
+ const ticks=chapters.map(([name,fn])=>({name,at:data.events.find(fn)?.at})).filter(x=>x.at).sort((a,b)=>a.at-b.at)
+ for(const x of ticks){
+   if(x.name==='读资料'||x.name==='读回')x.at=Math.min(data.end,x.at+100)
+ }
+ if(data.stopped&&ticks.at(-1)?.name==='结束')ticks.at(-1).at=data.end
+ const active=ticks.findLast(x=>x.at<=t)
+ $('steps').replaceChildren(...ticks.map(x=>{
+   const b=node('button',x.name,'step'+(x===active?' on':''))
+   b.append(node('time',mm(x.at-data.start)));b.disabled=!isReplay
+   b.onclick=()=>jump(x.at);return b
+ }))
+ put('now',isReplay?'回放节点 · '+(active?.name||'启动团队'):'当前进度 · '+status[stage])
+ put('span',isReplay?'点击节点定位原始事件':'约每 1.2 秒采样 · 日志可能延迟')
+ const audit=$('audit')
+ audit.replaceChildren()
+ for(const f of data.files){
+  const out=node('p',f.label+(isReplay&&t<data.end?'　结束时显示校验值':'　'))
+  for(const [name,sha] of [['台账',f.expected],['DSH 写入',f.write?.sha],['磁盘',f.sha]]){
+    if(sha && (!isReplay||t>=data.end))out.append(node('br',''),node('code',name+'  '+sha))
+  }
+  audit.append(out)
+ }
+}
+function accept(d){
+ if(!d){$('mode').classList.remove('live');$('notice').hidden=false;$('view').hidden=true;put('notice','正在等待匹配的任务编号与工作目录。若持续无数据，请核对启动参数。');put('mode','等待匹配');return}
+ $('notice').hidden=true;$('view').hidden=false
+ data=d;isReplay=d.stopped;t=d.end
+ put('mode',isReplay?'历史回放':'●  现场采集');$('mode').classList.toggle('live',!isReplay)
+ put('date',date(t)+'  北京时间');put('task','TASK   '+d.task)
+ put('foot',(isReplay?'快照时间  ':'最近采样  ')+date(d.observed)+' '+clock(d.observed))
+ $('controls').hidden=!isReplay
+ draw()
+}
+$('play').onclick=()=>{if(t>=data.end)t=data.start;playing=!playing;prev=performance.now();draw()}
+$('seek').oninput=e=>jump(data.start+(data.end-data.start)*Number(e.target.value)/1000)
+$('speed').onclick=()=>{speed=speed===8?1:speed*2;put('speed',speed+'×')}
+setInterval(()=>{
+ if(!playing)return
+ const now=performance.now();t=Math.min(data.end,t+(now-prev)*speed);prev=now
+ if(t>=data.end)playing=false
+ draw()
+},100)
+async function poll(){
+ try{
+  const response=await fetch('data',{signal:AbortSignal.timeout(4000)})
+  if(!response.ok)throw Error()
+  accept(await response.json())
+  if(!isReplay)setTimeout(poll,1200)
+ }catch{
+  $('notice').hidden=false;put('notice','采集端连接中断。以下为最后一次观测，正在重连。')
+  put('mode','已断开');$('mode').classList.remove('live');setTimeout(poll,2500)
+ }
+}
+if(embedded)accept(embedded);else poll()
+</script></html>

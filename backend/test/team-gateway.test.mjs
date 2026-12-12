@@ -8,7 +8,8 @@ test('real gateway keeps old entry, authenticates team routes, binds approvals a
  const config={version:1,origin:core.origin,username:'admin',password:'synthetic-test-password',recipe:{leaderId:'leader',workerId:'worker',leaderModel:'fixture',workerModel:'fixture'}};fs.writeFileSync(path.join(workspace,'.local/core-connection.dpapi'),await windowsCrypt('protect',Buffer.from(JSON.stringify(config))));
  const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));
  const bundled=path.join(process.env.LOCALAPPDATA||'','Programs/LingboDesk/resources/python/python.exe');
- const managed=startManagedProcess(process.execPath,[fileURLToPath(new URL('../server.mjs',import.meta.url))],{cwd:root,env:{...workerEnvironment(),VOICE_AGENT_WORKSPACE:workspace,LINGBO_GATEWAY_PORT:String(port),...(fs.existsSync(bundled)?{VOICE_PYTHON:bundled}:{})},diagnosticsDirectory:path.join(root,'logs'),shutdownMs:3000,killMs:2000});
+ const managed=startManagedProcess(process.execPath,[fileURLToPath(new URL('../server.mjs',import.meta.url))],{cwd:root,env:{...workerEnvironment(),VOICE_AGENT_WORKSPACE:workspace,LINGBO_NATIVE_WORKSPACE:"1",LINGBO_GATEWAY_PORT:String(port),...(fs.existsSync(bundled)?{VOICE_PYTHON:bundled}:{})},diagnosticsDirectory:path.join(root,'logs'),shutdownMs:3000,killMs:2000});
+ const ipc=[];managed.child.on('message',m=>ipc.push(m));
  t.after(async()=>{await managed.stop().catch(()=>{});await core.close();fs.rmSync(root,{recursive:true,force:true});});
  const origin='http://127.0.0.1:'+port;await wait(async()=>{try{return await fetch(origin+'/bootstrap').then(r=>r.ok);}catch{return false;}},Boolean);
  const {token}=await fetch(origin+'/bootstrap').then(r=>r.json());
@@ -27,6 +28,16 @@ test('real gateway keeps old entry, authenticates team routes, binds approvals a
  const ref='11111111-2222-4333-8444-555555555555',stale=await api('/teams/approve',{taskId:id,approvalId:approval.id,version:0,approved:true},'owner',ref);assert.equal(stale.status,409);assert.equal(stale.value.error.code,'APPROVAL_STATE_CHANGED');assert.equal(stale.value.error.reference,ref);
  const accepted=await api('/teams/approve',{taskId:id,approvalId:approval.id,version:1,approved:true});assert.equal(accepted.status,200);
  status=await wait(()=>api('/teams/status'),r=>r.value.jobs[0]?.status==='completed');assert.equal(status.value.jobs[0].artifacts.length,1);assert.equal(fs.readFileSync(path.join(cwd,'quote.txt'),'utf8'),'SYNTHETIC_SOURCE');
+ const task=status.value.jobs[0];
+ assert.deepEqual(task.transitions.map(t=>t.status),['queued','starting','running','awaiting_approval','running','completed']);
+ assert.deepEqual(task.trace.map(t=>[t.kind,t.status,t.target]),[['write','completed','产物 1'],['read','completed','产物 1']]);
+ assert.deepEqual(ipc.filter(m=>m.type==='lingbo.team.alert').map(m=>m.alert),['accepted','review','delivered']);
+ assert.equal(JSON.stringify([ipc,task.trace]).includes('SYNTHETIC'),false);
+ const reveal=(owner,name,site='same-origin')=>fetch(origin+'/teams/reveal',{method:'POST',headers:{Authorization:'Bearer '+token,'X-Lingbo-Session':owner,Origin:origin,'Sec-Fetch-Site':site,'Content-Type':'application/json'},body:JSON.stringify({taskId:id,name})});
+ for(const args of [['other','report.md'],['owner','quote.txt'],['owner','../report.md'],['owner','report.md','cross-site']]) assert.equal((await reveal(...args)).ok,false);
+ assert.equal((await reveal('owner','report.md')).status,202);
+ await wait(()=>ipc,messages=>messages.some(m=>m.type==='lingbo.team.reveal'));
+ assert.deepEqual(ipc.filter(m=>m.type==='lingbo.team.reveal').map(m=>m.file),[path.join(cwd,'report.md')]);
  const downloaded=await fetch(origin+'/teams/artifact/'+id+'/report.md',{headers:{Authorization:'Bearer '+token,'X-Lingbo-Session':'owner'}});assert.equal(downloaded.status,200);assert.match(await downloaded.text(),/SYNTHETIC FIXTURE/);
  assert.notEqual((await fetch(origin+'/teams/artifact/'+id+'/report.md',{headers:{Authorization:'Bearer '+token,'X-Lingbo-Session':'other'}})).status,200);
  const duplicate=await api('/teams/approve',{taskId:id,approvalId:approval.id,version:1,approved:true});assert.notEqual(duplicate.status,200);assert.equal(core.calls.filter(c=>c.route.endsWith('/confirm')).length,1);

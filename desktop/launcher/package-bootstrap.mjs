@@ -1,11 +1,11 @@
-import { app, dialog, BrowserWindow } from 'electron';
+import { app, dialog, BrowserWindow, screen, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { startStaticRenderer } from './static-renderer.mjs';
 import { packageSettings, gatewayEnvironment } from './package-settings.mjs';
-import { createWorkspaceWindow } from './workspace-window.mjs';
+import { createWorkspaceWindow, createTeamAlerts } from './workspace-window.mjs';
 import { installChatInputMonitor } from './chat-input-monitor.mjs';
 import { Menu } from 'electron';
 
@@ -36,6 +36,8 @@ else {
     if (window) { if (window.isMinimized()) window.restore(); window.show(); window.focus(); }
   } });
   const openWorkspace = () => { if (gatewayReady && !quitting) void app.whenReady().then(() => workspaceWindow.open()).catch(() => { log('workspace.open_failed'); dialog.showErrorBox('任务工作台暂未打开', '请从聆泊托盘菜单重试；已有任务不会因此被重复提交。'); }); };
+  const alerts = createTeamAlerts({ BrowserWindow, screen, isClosing:()=>quitting,
+    openTeam:message=>void workspaceWindow.open(message).catch(()=>log('workspace.open_failed')) });
   app.on('lingbo:open-workspace', openWorkspace);
   app.on('second-instance', openWorkspace);
   const activeMainContents = new WeakSet();
@@ -56,16 +58,23 @@ else {
     if (quitting) return;
     backend = startManagedProcess(settings.node, ['--env-file-if-exists=' + settings.envFile, settings.entry], {
       cwd: path.join(settings.service, 'backend'), diagnosticsDirectory: launcherDiagnostics,
-      env: gatewayEnvironment(settings, workerEnvironment()), shutdownMs: 25000,
+      env: { ...gatewayEnvironment(settings, workerEnvironment()), LINGBO_NATIVE_WORKSPACE: "1" }, shutdownMs: 25000,
     });
     const running = backend;
+    running.child.on('message', message=>{
+      if (quitting || backend !== running || !app.isReady()) return;
+      if (message?.type==='lingbo.team.alert') void alerts.show(message).catch(()=>log('workspace.alert_failed'));
+      if (message?.type==='lingbo.team.reveal' && typeof message.file==='string' && path.isAbsolute(message.file)) {
+        try { shell.showItemInFolder(message.file); } catch { log('workspace.reveal_failed'); }
+      }
+    });
     running.done.then(() => {
       if (!quitting && backend === running && restarts++ < 3) restartTimer = setTimeout(() => { if (!quitting) void launchBackend(); }, Math.min(9000, 1000 * 3 ** (restarts - 1)));
     });
   }
   function closeResources() {
     if (cleanup) return cleanup;
-    quitting = true; clearTimeout(restartTimer);
+    quitting = true; alerts.close(); clearTimeout(restartTimer);
     cleanup = (async () => {
       let failed = false;
       try { const exit = await backend?.stop(); if (exit && (exit.error || exit.code !== 0)) failed = true; } catch { failed = true; }

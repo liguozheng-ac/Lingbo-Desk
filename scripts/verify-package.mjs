@@ -23,6 +23,7 @@ const pythonLock = path.join(resources, manifest.python.lockFile);
 assert.equal(fileHash(pythonLock), manifest.python.lockSha256);
 const actualPackages = JSON.parse(execFileSync(path.join(resources, 'python/python.exe'), ['-I', '-c', 'import json;from importlib.metadata import distributions;print(json.dumps({d.metadata["Name"]:d.version for d in distributions()}))'], { encoding: 'utf8', windowsHide: true, timeout: 15000 }));
 verifyPythonPackages(readPythonLock(pythonLock), actualPackages);
+execFileSync(path.join(resources, 'python/python.exe'), ['-I', '-c', 'import ssl;ssl.create_default_context()'], { windowsHide: true, stdio: 'pipe', timeout: 15000 });
 const forbidden = [], secretFiles = [], links = []; let files = 0, bytes = 0, longest = '';
 function scan(directory) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {

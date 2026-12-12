@@ -1,14 +1,15 @@
 import type { BaseIssue, BaseSchema, InferIssue, InferOutput } from 'valibot'
 
-import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
-import { copyFile, mkdir, rename, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { copyFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 import { safeDestr } from 'destr'
 import { app } from 'electron'
 import { throttle } from 'es-toolkit'
 import { safeParse } from 'valibot'
+
+import { writeConfig } from './config-writer'
 
 type ConfigStatus = 'ok' | 'missing' | 'invalid' | 'read-error'
 
@@ -34,10 +35,6 @@ const diagnosticsMap = new Map<string, ConfigDiagnostics<unknown>>()
 
 function createConfigPath(namespace: string, filename: string) {
   return join(app.getPath('userData'), `${namespace}-${filename}`)
-}
-
-async function ensureConfigDirectory(path: string) {
-  await mkdir(dirname(path), { recursive: true })
 }
 
 type PersistedSchema = BaseSchema<unknown, unknown, BaseIssue<unknown>>
@@ -99,19 +96,14 @@ export function createConfig<TSchema extends PersistedSchema>(
   const save = throttle(async () => {
     try {
       const path = configPath()
-      await ensureConfigDirectory(path)
       // The value is read here, after the wait. A save that overlaps this one
       // then writes the value of the newer update, not an older value it read
       // before the wait.
-      const value = persistenceMap.get(key())
       // A root this config never read from holds no value. An empty document
       // makes the next read of that root heal it.
-      if (value === undefined)
+      if (persistenceMap.get(key()) === undefined)
         return
-
-      const tmpPath = `${path}.${randomUUID()}.tmp`
-      await writeFile(tmpPath, JSON.stringify(value))
-      await rename(tmpPath, path)
+      await writeConfig(path, () => JSON.stringify(persistenceMap.get(key())))
     }
     catch (error) {
       console.error('Failed to save config', error)
@@ -121,11 +113,10 @@ export function createConfig<TSchema extends PersistedSchema>(
   const writeHealingConfig = async (value: InferOutput<TSchema>) => {
     try {
       const path = configPath()
-      await ensureConfigDirectory(path)
-      if (existsSync(path)) {
-        await copyFile(path, `${path}.bak`).catch(err => console.warn('Failed to create backup for config:', path, err))
-      }
-      await writeFile(path, JSON.stringify(value))
+      await writeConfig(path, () => JSON.stringify(persistenceMap.get(key()) ?? value), async () => {
+        if (existsSync(path))
+          await copyFile(path, `${path}.bak`).catch(err => console.warn('Failed to create backup for config:', path, err))
+      })
       return true
     }
     catch (error) {

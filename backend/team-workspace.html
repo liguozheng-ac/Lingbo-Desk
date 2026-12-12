@@ -1,21 +1,103 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>团队任务 · 聆泊</title><style>
-:root{font-family:"Segoe UI","Microsoft YaHei",sans-serif;color:#29263e;background:#f6f5fa;font-size:14px}*{box-sizing:border-box}body{margin:0}button,input,select,textarea{font:inherit}button,a,input,select,textarea{outline-offset:4px}button{cursor:pointer;border:1px solid #ded9ec;background:white;border-radius:9px;padding:10px 15px;color:inherit}button:disabled{cursor:default;opacity:.45}.primary{background:#7160ae;color:white;border-color:#7160ae}a{color:#7160ae;text-decoration:none}.bar{background:white;border-bottom:1px solid #e8e4ef;padding:20px 5%;display:flex;justify-content:space-between;gap:20px}.brand{font-size:20px;font-weight:650}.brand small{font-size:11px;font-weight:400;color:#8c859e;margin-left:12px}.bar nav{display:flex;gap:24px;align-items:center}.wrap{max-width:1250px;margin:auto;padding:34px 28px}.intro{display:flex;justify-content:space-between;align-items:center;margin-bottom:25px}h1{font-size:28px;margin:0 0 10px;font-weight:600}p{line-height:1.8}small,.muted{color:#827b94}.grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(290px,1fr);gap:22px;align-items:start}.card{background:white;border:1px solid #e6e1ef;border-radius:15px;padding:24px;margin-bottom:22px}.card h2{margin:0 0 20px;font-size:17px;font-weight:600}.card h3{font-size:14px;line-height:1.7}.field{display:block;margin:17px 0 8px;font-weight:550;font-size:12px}input[type=text],select,textarea{width:100%;border:1px solid #ded9e9;border-radius:9px;padding:11px;background:white;color:inherit}textarea{resize:vertical;line-height:1.8;min-height:115px}.row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.row input[type=text]{flex:1;min-width:180px}.row select{flex:1}.hint{font-size:12px;line-height:1.9;color:#827b94}.badge{font-size:12px;border-radius:7px;padding:7px 10px;background:#f0ecf8;color:#7160ae}.notice{padding:14px 18px;border:1px solid #ebd4ae;border-radius:10px;background:#fff7e9;color:#936a32;line-height:1.8;margin-bottom:22px;white-space:pre-wrap}.approval{border-color:#e8c58b;background:#fffdf9}.approval pre{max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:13px;background:#f6f3eb;border-radius:8px;font-size:12px;line-height:1.8}#history{display:grid;gap:9px}#history button{text-align:left;display:grid;gap:7px}#history .selected{border-color:#8270b9;background:#f6f3fc}#history strong{font-size:12px;overflow-wrap:anywhere;font-weight:500}#history small{font-size:11px}.task-text{font-size:13px;line-height:1.9;white-space:pre-wrap;overflow-wrap:anywhere;max-height:230px;overflow:auto}.task-head{display:flex;justify-content:space-between;gap:15px;align-items:center}.events{margin:0;padding:0;list-style:none;max-height:280px;overflow:auto}.events li{font-size:12px;line-height:1.8;padding:10px 0;border-bottom:1px solid #efecf4;overflow-wrap:anywhere}.events small{display:block;font-size:11px}.file{padding:13px 0;border-bottom:1px solid #efecf4;display:flex;align-items:center;gap:10px}.file div{flex:1;overflow-wrap:anywhere}.file small{display:block;font-size:10px;line-height:1.8}.error{color:#9f5262;font-size:12px;line-height:1.9;white-space:pre-wrap}label.review{display:block;font-size:12px;line-height:1.9;margin:15px 0}[hidden]{display:none!important}@media(max-width:800px){.grid{grid-template-columns:1fr}.wrap{padding:25px 16px}.bar{padding:16px}.bar nav{gap:12px;font-size:12px}.intro{align-items:start;gap:15px}h1{font-size:23px}.brand small{display:none}}
-.approval-banner{position:sticky;top:10px;z-index:2;border:2px solid #d5ac60;background:#fff7e7;box-shadow:0 5px 20px #46332512}.approval-banner strong{font-size:17px}.approval-clock{font-weight:600;color:#936025}.approval-clock.urgent{color:#a83742}#new-task>summary{cursor:pointer;font-weight:600;font-size:17px}#new-task[open]>summary{margin-bottom:18px}.approval-target{overflow-wrap:anywhere}.approval{scroll-margin-top:180px}@media(max-width:800px){.approval{scroll-margin-top:240px}}.approval:focus{outline:3px solid #d5ac60;outline-offset:3px}</style></head><body>
-<header class="bar"><a class="brand" href="/workspace">聆泊<small>LINGBO DESK</small></a><nav><a href="/workspace">资料整理</a><strong>团队任务</strong><a href="/">设置</a></nav></header>
-<main class="wrap"><section class="intro"><div><h1>把一项工作，交给团队</h1><small>协调、执行、回传与文件交付，留在同一个任务里。</small></div><span class="badge" id="connection">检查连接中</span></section>
+*{box-sizing:border-box}
+:root{--ink:#26243e;--muted:#706f88;--line:#e8e6f1;--accent:#6746ce;--tint:#f2eeff;--good:#087965;--warm:#9b5800;font:14px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif;color:var(--ink);background:#f6f6fb;font-variant-numeric:tabular-nums}
+body{margin:0;background:radial-gradient(ellipse at 88% 0,#fcecf7a6,transparent 42%),radial-gradient(ellipse at 14% 0,#eeeaffc2,transparent 50%);min-height:100vh}
+[hidden]{display:none!important}a{text-decoration:none;color:inherit}button,summary,select{cursor:pointer}
+button,input,select,textarea{font:inherit;color:inherit;background:white;border:1px solid #dedcea;border-radius:10px;padding:8px 13px;max-width:100%}
+button{font-size:13px;font-weight:500;white-space:nowrap}button:hover:not(:disabled),summary:hover{color:var(--accent);border-color:#b7a4ff}button:disabled{opacity:.52;cursor:default}
+button.primary{background:var(--accent);border-color:transparent;color:white;box-shadow:0 3px 8px #6240c020}button.primary:hover:not(:disabled){color:white;background:#5235af}
+:focus-visible{outline:3px solid #967bff;outline-offset:2px}
+h1,h2,h3,p,ul{margin:0}h1{font-size:25px;letter-spacing:-.5px}h2{font-size:16px;font-weight:650}h3{font-size:15px}ul{list-style:none;padding:0}
+small,.hint,.meta{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.row,.bar,nav,.head,.title,.task-head,.file,.brand,.tabbar,.num,.toolbar{display:flex;align-items:center;gap:10px}
+.head,.task-head,.file,.title{justify-content:space-between}.row,.title,.toolbar{flex-wrap:wrap}
+.bar{height:64px;padding:0 max(3.3vw,calc((100vw - 1344px)/2));background:#ffffffeb;border-bottom:1px solid var(--line);gap:40px}
+.brand{font-size:17px;font-weight:700;letter-spacing:-.5px;white-space:nowrap}
+.mark{display:inline-flex;align-items:center;justify-content:center;height:34px;width:34px;border-radius:12px;background:linear-gradient(130deg,#7f58ff,#ae7cec 56%,#ffaccd);box-shadow:0 4px 10px #734ace21;gap:3px}
+.mark i{height:8px;width:3px;background:white;border-radius:4px}.mark i:nth-child(2){height:19px}.mark i:nth-child(3){height:13px}
+nav{gap:26px;height:100%;font-size:14px;color:#625f79}nav>*{display:grid;height:100%;align-items:center;white-space:nowrap}nav strong{color:var(--accent);box-shadow:inset 0 -3px var(--accent)}
+#connection{margin-left:auto;font-size:12px;font-weight:600;white-space:nowrap}#connection:before,.live:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:7px;vertical-align:1px}
+.wrap{max-width:1344px;width:93.4%;margin:auto;padding:24px 0 48px}
+.toolbar{font-size:12px}.toolbar button{padding:7px 13px}.toolbar .primary{padding:8px 17px}
+.card,.notice{background:white;border:1px solid var(--line);border-radius:17px;padding:19px 22px;min-width:0;box-shadow:0 4px 14px #26204204}
+.card,.notice,.stats,.grid{margin-top:15px}.card>.hint:not(:empty),.card>.row,.card>p:not(:empty),#result,#recovery,#history{margin-top:10px}
+.notice{color:var(--warm);background:#fff8ec;padding:10px 15px;border-color:#f5ddb6}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.stat{background:#ffffffec;display:flex;gap:14px;align-items:center;padding:15px 18px;border:1px solid var(--line);border-radius:15px}
+.stat svg{padding:10px;background:var(--tint);border-radius:13px;width:42px;height:42px;color:var(--accent);flex-shrink:0}
+.stat:nth-child(2) svg{color:#3477c6;background:#eaf4ff}.stat:nth-child(3) svg{color:#b46b14;background:#fff3de}.stat:nth-child(4) svg{color:var(--good);background:#e2f7f1}
+.num{font-size:24px;font-weight:650;line-height:1.19;letter-spacing:-.7px}
+#current{border-color:#e0daf5;background:linear-gradient(105deg,#fff 64%,#faf7ff)}.task-head .row{gap:12px}.task-text,.approval-target,pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#task-body{margin-top:9px;font-size:15px;max-height:78px;overflow:auto}
+#task-meta{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.badge,.live,.tag{display:inline-flex;align-items:center;font-size:12px;background:var(--tint);color:var(--accent);border-radius:8px;padding:4px 10px;font-weight:600}
+[data-tone=good]{color:var(--good);background:#e4f8f0}[data-tone=warm]{color:var(--warm);background:#fff1d8}[data-tone=bad],#task-error,#cancel:not(:disabled),.urgent{color:#ac384f;background:#fff1f4}
+#cancel{border:0;padding:6px 11px}#task-error{padding:8px}
+.steps{display:flex;align-items:center;margin-top:17px;gap:9px}.step{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--muted);white-space:nowrap}.step b{display:grid;place-items:center;border-radius:50%;width:23px;height:23px;font-size:12px;background:#f0f0f7}
+.step.done{color:var(--good)}.done b{background:#dff6ef}.step.now{color:var(--accent);font-weight:650}.now b{color:white;background:var(--accent);box-shadow:0 0 0 4px #eeeaff}.step.warn{color:var(--warm)}.warn b{background:#ffe7c4}.track{height:2px;background:var(--line);flex:1}.track.done{background:#a9e4d2}
+.grid{display:grid;grid-template-columns:1.22fr 1fr;gap:15px}.grid>.card{margin:0}
+.flow{display:grid;grid-template-columns:1fr minmax(35px,.47fr) 1fr minmax(35px,.47fr) 1fr;align-items:center;margin:17px 0 12px;padding:14px 12px;border-radius:14px;background:radial-gradient(#dbd9ed .8px,transparent 1px) 0 0 / 13px 13px,#fafaff}
+.agent{text-align:center;min-width:0}.agent strong,.agent small{display:block;overflow-wrap:anywhere}.agent small{font-size:12px}.agent strong{margin:6px 0 2px}
+.glyph{display:inline-grid;place-items:center;border-radius:17px;width:50px;height:50px;background:white;box-shadow:0 3px 9px #48368d10;border:1px solid #dfd9f8;color:var(--accent)}.glyph svg{width:26px;height:26px}
+.agent:first-child .glyph{background:linear-gradient(135deg,#7352ec,#c688ea);color:white;border:none}.agent.working .glyph{box-shadow:0 0 0 5px #ebe5ff;border-color:#8666e8}
+.link{height:2px;background:#dad5ec;margin-bottom:47px;position:relative}.link:after{position:absolute;right:0;top:-3px;width:6px;height:6px;content:"";border:solid #afa2d6;border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}.link.bound{background:#a289e5}.link.moving:before{position:absolute;content:"";background:#8353e7;width:8px;height:8px;border-radius:50%;top:-3px;animation:pulse 1.6s ease-in-out infinite}@keyframes pulse{from{left:0}to{left:90%}}
+@media(prefers-reduced-motion:reduce){.link.moving:before{animation:none}}
+#progress,#executor-status{margin-top:9px;max-height:100px;overflow:auto}#progress li,#executor-status li{color:#615b80;font-size:13px;overflow-wrap:anywhere}
+#progress li:before{content:"";display:inline-block;width:6px;height:6px;background:#8d75d8;border-radius:50%;margin-right:7px;vertical-align:2px}
+.tabbar{padding:3px;gap:2px;background:#f4f3f9;border-radius:10px}.tabbar button{font-size:12px;color:var(--muted);background:transparent;border:0;padding:5px 10px;border-radius:7px}.tabbar button[aria-pressed=true]{background:white;color:var(--accent);box-shadow:0 1px 5px #39306212}
+.log{margin-top:12px;overflow:auto;max-height:218px;scrollbar-width:thin;overflow-wrap:anywhere}
+.log li{font-size:13px;display:grid;grid-template-columns:65px auto 1fr;gap:9px;align-items:start;padding:9px 0;border-bottom:1px solid #f1eff7}.log time{font:12px/21px Consolas,monospace;color:#79788f}.log small,.file small{display:block}.log li.empty{display:block;color:var(--muted)}
+.log .tag{padding:1px 6px;white-space:nowrap;font-size:11px}.log summary{cursor:pointer}.log details small{margin-top:4px}
+.file{margin-top:12px;padding:12px 15px;border-radius:12px;background:#f8f8fc;gap:15px}.file>div:first-child{overflow-wrap:anywhere;min-width:0;font-weight:600}.file small{font:11px/1.7 Consolas,monospace}.file .row{flex-shrink:0}
+#artifacts>p{margin-top:8px;color:var(--muted);font-size:13px}
+#history{display:grid;gap:8px}#history button{white-space:normal;text-align:left;overflow-wrap:anywhere}#history small{display:block}.selected{background:var(--tint);border-color:#b9a7f3}
+#sessions,#new-task,#runtime-card{scroll-margin-top:16px}summary{font-weight:600}summary .hint{font-weight:400;margin-left:10px}
+label.field{display:block;margin:16px 0 6px}select,textarea{width:100%}input[type=text]{flex:1}textarea{resize:vertical;min-height:90px}form .row,form details{margin-top:12px}
+.approval-banner{position:sticky;top:8px;z-index:2;border-color:#efc47d;background:#fff9ef;padding:12px 18px;box-shadow:0 7px 24px #664b2620}.approval-banner .row{margin:0;justify-content:space-between}.approval-banner strong{color:#884a05}
+.approval{scroll-margin-top:110px}.approval-clock{color:var(--warm);font-weight:600;float:right}.approval-clock.urgent{color:#b13e4a}.approval-target{margin:8px 0}#approvals section{margin-top:15px}
+pre{background:#f6f6fb;padding:14px;max-height:310px;overflow:auto;border-radius:10px;font:13px/1.7 Consolas,"Microsoft YaHei UI",monospace}
+dialog{width:min(900px,91vw);border:0;border-radius:18px;padding:22px;box-shadow:0 20px 120px #23114425;color:inherit}dialog::backdrop{background:#241c435c}#document{overflow:auto;max-height:65vh;padding:20px 4px;overflow-wrap:anywhere}#document p{white-space:pre-wrap;margin:7px 0}#document h2,#document h3{margin:12px 0}table{border-collapse:collapse;width:100%;font-size:13px}td,th{border:1px solid var(--line);padding:7px 10px;text-align:left}th{background:var(--tint)}
+@media(max-width:1000px){.bar{gap:22px}.wrap{width:96%}.card{padding:16px}.stat{padding:12px;gap:9px}.grid{grid-template-columns:1fr 1fr}.flow{padding:14px 2px}.agent strong{font-size:13px}.agent small{font-size:11px}.log li{grid-template-columns:58px auto 1fr;gap:5px}}
+@media(max-width:790px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.steps{flex-wrap:wrap}.track{display:none}.bar{gap:15px}.brand span:last-child,#connection{display:none}nav{gap:14px}.file{flex-wrap:wrap}.head{flex-wrap:wrap}.approval{scroll-margin-top:165px}.wrap{width:94%}}
+.card#approval-feedback{padding:14px 20px}.card#approval-feedback .task-text{margin-top:4px;font-size:13px}
+.approval-banner p{display:none}.approval-banner .row{gap:5px}
+#task-meta{margin-top:3px}#task-body{max-height:49px}
+#delivery{scroll-margin-top:18px}.preview-copy{margin-top:8px}
+@media(min-width:1000px) and (max-height:920px){
+ .bar{height:56px}.wrap{padding-top:16px}.card{padding:15px 18px}.card,.stats,.grid{margin-top:12px}
+ .stat{padding:11px 16px}.flow{margin:10px 0;padding:11px}.log{max-height:185px}.steps{margin-top:13px}
+ .file{margin-top:8px;padding:9px 12px}.log li{padding:7px 0}
+}
+</style></head><body>
+<header class="bar"><a class="brand" href="/workspace"><span class="mark"><i></i><i></i><i></i></span><span>Lingbo Desk</span></a>
+<nav><a href="/workspace">资料整理</a><strong>团队任务</strong><a href="/">设置</a></nav><span id="connection" class="badge">检查连接中</span></header>
+<main class="wrap">
+<div class="title"><h1>Agent 控制中心</h1><div class="toolbar"><button id="manage">对话与任务</button><button id="metrics">运行状态</button><button id="create" class="primary">＋ 新建任务</button></div></div>
 <div class="notice" id="notice" role="status" aria-live="polite" hidden></div>
 <section class="card approval-banner" id="approval-banner" hidden><div class="row"><strong id="approval-summary" role="status" aria-live="polite"></strong><button type="button" class="primary" id="review-approval">查看并审批文件动作</button></div><p class="hint">请先核对具体路径和内容。审批通过后执行当前动作，无需再创建任务。</p></section>
-<section class="card"><h2>任务所属对话</h2><p class="hint" id="session-status">正在关联对话</p><div class="row"><button id="follow-character" type="button">关联当前角色对话</button><button id="standalone" type="button">独立工作台对话</button></div><p class="hint">语音提交的任务属于当时的角色对话。找不到刚才的任务时，请先关联当前角色对话；已有任务不会被转移或重发。</p></section>
-<section class="card" id="runtime-card" hidden><h2>团队运行状态</h2><p class="hint" id="runtime-status"></p><ul class="events" id="executor-status"></ul><button id="runtime-start" type="button">检查并启动</button><p class="hint">这里只管理聆泊启动的团队进程；恢复连接不会重发旧任务。</p></section>
-<div class="grid"><div>
-
-<section class="card" id="current" hidden><div class="task-head"><h2>当前任务</h2><span class="badge" id="task-status"></span></div><div id="task-body" class="task-text"></div><p class="hint" id="task-meta"></p><p id="task-error" class="error" hidden></p><div class="row"><button id="cancel">取消任务</button></div><div id="recovery" hidden><label class="review"><input id="reviewed" type="checkbox">我已在外部核对并停止执行器，检查了本轮变化的文件。</label><button id="release">核对后解除目录占用</button><p class="hint">解除占用不会恢复或重放旧任务；后续工作需另建任务。</p></div></section>
+<section id="stats" class="stats" aria-label="本次会话统计"></section>
+<section class="card" id="current" hidden>
+<div class="task-head"><div class="row"><h2>当前任务</h2><span class="badge" id="task-status"></span></div><div class="row"><span id="elapsed" class="meta"></span><button id="cancel">取消任务</button></div></div>
+<div id="task-body" class="task-text"></div><div id="task-meta"></div><div id="steps" class="steps"></div>
+<p id="task-error" class="error" hidden></p><div id="recovery" hidden><label class="review"><input id="reviewed" type="checkbox">我已在外部核对并停止执行器，检查了本轮变化的文件。</label><button id="release">核对后解除目录占用</button><p class="hint">解除占用不会恢复或重放旧任务；后续工作需另建任务。</p></div></section>
+<div class="grid"><section class="card">
+<div class="head"><h2>Agent 协作</h2><span class="meta" id="session-status"></span></div>
+<div class="flow" id="flow"></div><div class="head"><h3>团队进展</h3><small id="task-count"></small></div><ul id="progress"></ul>
+</section>
+<section class="card"><div class="head"><h2>执行记录</h2><div class="tabbar"><button id="all" aria-pressed="true">全部</button><button id="tools" aria-pressed="false">工具调用</button></div></div>
+<ul id="events" class="log"></ul></section></div>
 <section class="card approval" id="approvals-card" tabindex="-1" hidden><h2>请确认具体动作</h2><p class="hint">仅确认下面展示的这一项文件动作。过期不会自动批准，也不会自动创建替代任务。</p><div id="approvals"></div></section>
-<section class="card approval" id="approval-feedback" role="status" aria-live="polite" hidden><h2>最近一次审批结果</h2><p id="approval-feedback-text" class="task-text"></p></section>
 <p class="notice" id="approval-expired" role="status" hidden>本任务的审批已过期，未放行。请先查看团队反馈与实际产物；如仍需执行，重新提出要求并审阅新的具体动作。不会自动继续或重放旧操作。</p>
-<section class="card" id="result-card" hidden><h2>团队反馈</h2><div class="task-text" id="result"></div><p class="hint">这是执行器的反馈，文件交付以下方独立核验结果为准。</p></section>
-<section class="card"><h2>实际产物</h2><div id="artifacts"><p class="hint">文件完成核验后显示在这里。</p></div><p class="hint" id="verification"></p></section>
+<section class="card" id="delivery"><div class="head"><h2>实际产物</h2><span class="meta" id="receipt"></span></div><div id="artifacts"></div><p class="hint" id="verification"></p></section>
+<section class="card approval" id="approval-feedback" role="status" aria-live="polite" hidden><h2>最近一次审批结果</h2><p id="approval-feedback-text" class="task-text"></p></section>
+<details id="result-card" class="card" hidden><summary>团队反馈</summary><div id="result" class="task-text"></div><p class="hint">文件交付请以独立核验结果为准。</p></details>
+<details class="card" id="sessions"><summary>对话与任务 <span class="hint" id="history-count"></span></summary>
+<div class="row"><button id="follow-character">关联当前角色对话</button><button id="standalone">独立工作台对话</button></div>
+<p class="hint">语音派单属于当时的角色对话。切换对话不会转移或重发任务。</p><div id="history"></div></details>
+<details class="card" id="system"><summary>运行状态 <span class="hint" id="usage"></span></summary>
+<p class="hint">内存和请求数仅统计本机网关。任务数与交付数只统计当前对话。</p>
+<div id="runtime-card" hidden><p id="runtime-status"></p><ul id="executor-status"></ul><button id="runtime-start">检查并启动</button></div></details>
 <details class="card" id="new-task"><summary>创建新团队任务</summary><p class="hint">已有语音任务请在任务列表中查看。这是创建另一项任务的入口，不用于确认文件操作。</p><form id="compose">
 <label class="field" for="roots">选择已授权的资料目录</label><select id="roots" required aria-label="已授权资料目录"></select>
 <details style="margin-top:13px"><summary class="hint">添加一个具体资料目录</summary><div class="row" style="margin-top:12px"><input id="directory" type="text" placeholder="本机资料文件夹的绝对路径" aria-label="资料文件夹绝对路径"><button type="button" id="grant">添加目录</button></div></details>
@@ -24,8 +106,5 @@
 <p class="hint">当前使用只含文件的具体资料目录，支持新建 1～5 个声明文件。现有文件不会被批准覆盖；内容会按所选执行器的模型配置处理。</p>
 <div class="row"><button class="primary" id="submit" type="submit">创建新任务 ↗</button><small id="submit-hint">后台执行时仍可使用普通聊天。</small></div>
 </form></details>
-</div><aside>
-<section class="card"><h2>本次会话的任务</h2><div id="history"><p class="hint">暂无任务。</p></div></section>
-<section class="card"><h2>团队进展</h2><ul class="events" id="progress"><li class="hint">提交后显示团队任务板状态。</li></ul></section>
-<section class="card"><h2>执行记录</h2><ul class="events" id="events"><li class="hint">只展示实际收到的状态与回执。</li></ul></section>
-</aside></div></main><script type="module" src="/team-workspace.mjs"></script></body></html>
+<dialog id="preview"><div class="head"><h2 id="filename"></h2><button id="close-preview">关闭</button></div><section id="document"></section></dialog>
+</main><script type="module" src="/team-workspace.mjs"></script></body></html>
