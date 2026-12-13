@@ -35,6 +35,7 @@ export function createTaskNoticeQueue({ isBusy, deliver, onError = () => {}, tim
       while (pending.size > limit) pending.delete(pending.keys().next().value)
       schedule()
     },
+    discard(key) { pending.delete(key) },
     close() {
       disposed = true
       if (timer !== undefined) timers.clearTimeout(timer)

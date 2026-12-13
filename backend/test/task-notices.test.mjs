@@ -54,3 +54,13 @@ test('a failed notice releases delivery and the queue retains only its bounded l
   await timers.tick(); await timers.tick();
   assert.deepEqual(delivered, ['fail', 'latest']); assert.deepEqual(failures, ['fixture']); assert.equal(timers.size, 0); queue.close();
 });
+test('answering in the workspace discards the queued question but preserves other notices', async () => {
+  const timers = clock(), spoken = [];
+  const queue = createTaskNoticeQueue({ timers, isBusy: () => false, deliver: async (_, item) => spoken.push(item.text) });
+  queue.enqueue('question:a', 'owner', { text: 'waiting' });
+  queue.enqueue('work:b', 'owner', { text: 'done' });
+  queue.discard('question:a');
+  await timers.tick();
+  assert.deepEqual(spoken, ['done']);
+  queue.close();
+});

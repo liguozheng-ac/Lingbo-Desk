@@ -82,7 +82,7 @@ function agent(name, note, glyph, working) {
   return node;
 }
 function diagram(job,state) {
-  const nodes=[agent('聆泊',job?'任务总控':'等待派单','voice')];
+  const nodes=[agent('Lingbo',job?'任务总控':'等待派单','voice')];
   const running=state.online && state.connected && job?.status==='running';
   for (const role of ['lead','teammate']) {
     const member=job?.members.find(m=>m.role===role);

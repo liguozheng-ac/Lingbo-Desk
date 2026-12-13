@@ -92,6 +92,7 @@ def export(source, output, manifest=None, audit=None):
         # Full hashes are provenance, not comparison values. Keep them verbatim in full-width paragraphs.
         hashes = [row for row in table_rows[1:] if len(row) > 1 and all(re.fullmatch(r'[a-fA-F0-9]{64}', text.strip('` ')) for text in row[1:])]
         rows = [row for row in table_rows if row not in hashes]
+        quote = rows[0] == ['核对项', '人民币报价', '日元报价']
         columns = max(len(row) for row in table_rows)
         table = document.add_table(rows=0, cols=columns)
         table.autofit = False
@@ -108,6 +109,7 @@ def export(source, output, manifest=None, audit=None):
         for column, width in zip(table.columns, widths):
             column.width = width
         for index, row in enumerate(rows):
+            emphasis = quote and row[0] in ('含运费小计', '折合人民币')
             cells = table.add_row().cells
             for column, text in enumerate(row):
                 inline(cells[column].paragraphs[0], text)
@@ -126,11 +128,16 @@ def export(source, output, manifest=None, audit=None):
                     paragraph.paragraph_format.keep_with_next = index == 0
                     for run in paragraph.runs:
                         run.font.size = Pt(10.5)
-                        if index == 0:
+                        if index == 0 or emphasis:
                             run.bold = True
+                        if quote and (index == 0 or emphasis):
+                            run.font.color.rgb = RGBColor.from_string('FFFFFF' if index == 0 else '085F61')
                 properties = cell._tc.get_or_add_tcPr()
                 shading = OxmlElement('w:shd')
-                shading.set(qn('w:fill'), 'E8EEF5' if index == 0 else 'FFFFFF')
+                fill = 'E8EEF5' if index == 0 else 'FFFFFF'
+                if quote:
+                    fill = '183452' if index == 0 else 'DBF4F0' if emphasis else 'F4F7FB' if index % 2 else 'FFFFFF'
+                shading.set(qn('w:fill'), fill)
                 properties.append(shading)
                 borders = OxmlElement('w:tcBorders')
                 for edge in ('top', 'left', 'bottom', 'right'):

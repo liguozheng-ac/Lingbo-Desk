@@ -24,6 +24,7 @@ import { WorkTools } from './work-tools.mjs';
 import { WorkBrowser } from './work-browser.mjs';
 import { WorkService } from './work-service.mjs';
 import { readWorkSource } from './work-sources.mjs';
+import { routeTurn, routingHint, routingRoot, routeTools } from './task-routing.mjs';
 import { workChatContext } from './work-chat-context.mjs';
 import { DiagnosticLog } from '../runtime/diagnostic-log.mjs';
 import { createSecretRedactor } from '../engine/src/runtime/diagnostic-privacy.js';
@@ -161,7 +162,7 @@ const server = http.createServer(async (req, res) => {
     if (requestOrigin && requestOrigin !== origin && !allowedOrigins.has(requestOrigin)) return json(res, 403, { error: { message: 'Origin rejected' } });
     if (requestOrigin) { res.setHeader('Access-Control-Allow-Origin', requestOrigin); res.setHeader('Vary', 'Origin'); }
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Request-ID, X-Lingbo-Session, X-Lingbo-Command, X-Lingbo-Personal-Input, X-Lingbo-Notice, X-Voice-Trace', 'Access-Control-Max-Age': '600' });
+      res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Request-ID, X-Lingbo-Session, X-Lingbo-Command, X-Lingbo-Personal-Input, X-Lingbo-Turn-Input, X-Lingbo-Notice, X-Voice-Trace', 'Access-Control-Max-Age': '600' });
       return res.end();
     }
     const url = new URL(req.url, origin);
@@ -217,6 +218,13 @@ const server = http.createServer(async (req, res) => {
       if(!teams.service||!teams.connected||changingServices||changingModel)throw Object.assign(new Error('团队服务尚未就绪，未提交任务；请先核对团队任务台'),{statusCode:409});
       const value=JSON.parse(await readBody(req,16000));
       if(Object.keys(value).some(k=>!['rootId','request','outputs'].includes(k))||!Array.isArray(value.outputs)||value.outputs.some(n=>typeof n!=='string'||!/[.](md|txt|csv)$/i.test(n)))throw new Error('对话团队入口仅支持新建文本产物，不接受审批或其他控制参数');
+      if (req.headers['x-lingbo-turn-input']) {
+        const input = decodeURIComponent(req.headers['x-lingbo-turn-input']);
+        const root = routingRoot(input, workPolicy.state.roots);
+        const route = routeTurn(input, { available:true, cloud:personal.state.model==='deepseek', directory:!!root, skill:!!skills.chatSelection(input).text });
+        if (route.target === 'work' || (route.target === 'team' && (value.rootId !== root || value.outputs.some(name => !input.includes(name)))))
+          throw new Error('本轮未匹配授权目录或新文件名，请核对原始要求后再派单');
+      }
       const task=teams.service.create(sessionId,String(req.headers['x-request-id']||crypto.randomUUID()),value);
       return json(res,200,{task:teamTaskSummary(task),content:'团队任务已提交，尚未完成。你可以继续聊天；具体文件动作仍需在团队任务台审阅。'});
     }
@@ -340,7 +348,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && ['/work/control', '/work/approve'].includes(url.pathname)) {
       const value = JSON.parse(await readBody(req, 80000)); const job = work.find(sessionId, value.taskId);
-      if(value.action==='resume'||value.action==='modify'||value.approved===true)teams.ensureAvailable();
+      if (['resume','modify','answer_quote'].includes(value.action) || value.approved === true) {
+        if (changingModel || changingServices) throw new Error('服务切换中，请稍后重试');
+        teams.ensureAvailable();
+      }
       return json(res, 200, { task: url.pathname.endsWith('/approve') ? await work.approve(job, value) : work.control(job, value) });
     }
     if (req.method === 'POST' && url.pathname === '/work/execute') {
@@ -390,6 +401,17 @@ const server = http.createServer(async (req, res) => {
       const noticeOnly = !workerRoute && req.headers['x-lingbo-notice']==='1';
       const last = value.messages?.at(-1);
       const text = last?.role === 'user' ? plainText(last.content).trim() : '';
+      const originalTurn = !workerRoute && !noticeOnly && req.headers['x-lingbo-turn-input'] ? decodeURIComponent(req.headers['x-lingbo-turn-input']) : '';
+      if (!workerRoute && !noticeOnly && text) {
+        let reply;
+        try {
+          reply = work.answerQuote(sessionId, originalTurn || text, () => {
+            if (changingModel) throw new Error('正在切换模型，请稍后重试');
+            teams.ensureAvailable();
+          });
+        } catch (error) { reply = clean(error.message); }
+        if (reply) { timing?.finish(); return chatResponse(res, reply, !!value.stream); }
+      }
       const originalPersonalInput = req.headers['x-lingbo-personal-input'] ? decodeURIComponent(String(req.headers['x-lingbo-personal-input'])) : '';
       if (originalPersonalInput.length > 1000) throw new Error('个人指令超过 1000 字');
       if (!workerRoute && !noticeOnly && (originalPersonalInput || text)) {
@@ -410,14 +432,22 @@ const server = http.createServer(async (req, res) => {
       const begin = Date.now();
       const profile = workerRoute ? models.choice(workerRoute[1]) : models.forTurn(sessionId, String(req.headers['x-voice-trace'] || ''));
       if (!workerRoute) {
-        const userText = originalPersonalInput || plainText(value.messages?.findLast(m => m.role === 'user')?.content || '').trim();
+        const userText = originalTurn || originalPersonalInput || plainText(value.messages?.findLast(m => m.role === 'user')?.content || '').trim();
         const selectedSkills = skills.chatSelection(userText);
         // One durable memory authority. LINGBO's native data remains on disk; it is
         // no longer an independent model-write path in this integrated product.
         value.tools = value.tools?.filter(t => !['builtIn_readMemory','builtIn_writeMemory','builtIn_forgetMemory', 'computer_use', 'computer_use_read_image'].includes(t.function?.name));
         if(!teams.enabled)value.tools=value.tools?.filter(t=>!teamToolNames.includes(t.function?.name));
+        const route = routeTurn(userText, {
+          available: teams.enabled && teams.connected && ['lingbo_team_context','lingbo_submit_team_task'].every(name => value.tools?.some(t => t.function?.name === name)),
+          cloud: profile.id === 'deepseek', directory: !!routingRoot(userText, workPolicy.state.roots), skill: !!selectedSkills.text,
+        });
+        if (!noticeOnly && value.tools?.some(t => t.function?.name === 'lingbo_submit_team_task')) {
+          value.tools = routeTools(value.tools, route);
+          record({type:'model.task_route', at: Date.now(), data:{sessionId, ...route}});
+        }
         if(noticeOnly){value.tools=[];delete value.tool_choice;delete value.parallel_tool_calls;}
-        const context = [noticeOnly?'本轮是后台状态通知，只简短说明所给状态；禁止调用工具、启动任务或写入记忆。':'只有本机记忆服务明确返回写入回执，才能声称已持久保存记忆。普通聊天不会自动保存。需要保存时让用户明确说“记住：内容”或使用本机任务台，不编造保存成功。', '普通后台工作通过 lingbo_submit_work 提交，lingbo_work_control 查询、暂停、取消、恢复或修改。文件、Office、浏览器和脚本工作使用这个入口，避免绕过任务权限直接操作桌面。工具只返回提交回执时不能说已经完成。高风险动作要在本机任务台确认，不能把聊天中的“好的”解释为某个未展示动作的确认。长期记忆以本条提供的本机个人记忆为准，不自动写入 LINGBO 角色记忆。', personal.context(), selectedSkills.text].filter(Boolean).join('\n');
+        const context = [!noticeOnly && value.tools?.length && routingHint(route), noticeOnly?'本轮是后台状态通知，只简短说明所给状态；禁止调用工具、启动任务或写入记忆。':'只有本机记忆服务明确返回写入回执，才能声称已持久保存记忆。普通聊天不会自动保存。需要保存时让用户明确说“记住：内容”或使用本机任务台，不编造保存成功。', '普通后台工作通过 lingbo_submit_work 提交，lingbo_work_control 查询、暂停、取消、恢复或修改。除本轮团队派单外，文件、Office、浏览器和脚本工作使用这个入口，避免绕过任务权限直接操作桌面。工具只返回提交回执时不能说已经完成。高风险动作要在本机任务台确认，不能把聊天中的“好的”解释为某个未展示动作的确认。长期记忆以本条提供的本机个人记忆为准，不自动写入 LINGBO 角色记忆。', personal.context(), selectedSkills.text].filter(Boolean).join('\n');
         const taskContext = workChatContext(work.list(sessionId), sessionId, { local: profile.id === 'ollama' });
         const teamContextText = !noticeOnly&&value.tools?.some(t=>t.function?.name==='lingbo_team_control')?teamChatContext({feature:teams,owner:sessionId,roots:[],local:profile.id==='ollama'}):'';
         if (context || taskContext || teamContextText) value.messages = [{ role: 'system', content: [context, taskContext, teamContextText].filter(Boolean).join('\n\n') }, ...value.messages];

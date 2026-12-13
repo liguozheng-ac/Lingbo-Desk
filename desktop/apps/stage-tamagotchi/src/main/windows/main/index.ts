@@ -108,11 +108,11 @@ export async function setupMainWindow(params: {
 
   setupConfig()
 
-  const mainWindowConfig = getConfig().windows?.find(w => w.title === 'Lingbo Desk' && w.tag === 'main')
+  const mainWindowConfig = getConfig().windows?.find(w => w.tag === 'main')
   const initialBounds = recoverWindowBounds(mainWindowConfig ?? {}, displayWorkAreas(screen))
 
   const window = new BrowserWindow({
-    title: 'Lingbo Desk',
+    title: 'Lingbo',
     ...initialBounds,
     show: false,
     icon,
@@ -173,11 +173,11 @@ export async function setupMainWindow(params: {
       config.windows = []
     }
 
-    const existingConfigIndex = config.windows.findIndex(w => w.title === 'Lingbo Desk' && w.tag === 'main')
+    const existingConfigIndex = config.windows.findIndex(w => w.tag === 'main')
 
     if (existingConfigIndex === -1) {
       config.windows.push({
-        title: 'Lingbo Desk',
+        title: 'Lingbo',
         tag: 'main',
         x: newBounds.x,
         y: newBounds.y,
@@ -186,7 +186,7 @@ export async function setupMainWindow(params: {
       })
     }
     else {
-      const mainWindowConfig = defu(config.windows[existingConfigIndex], { title: 'Lingbo Desk', tag: 'main' })
+      const mainWindowConfig = defu(config.windows[existingConfigIndex], { title: 'Lingbo', tag: 'main' })
 
       mainWindowConfig.x = newBounds.x
       mainWindowConfig.y = newBounds.y

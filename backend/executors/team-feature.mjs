@@ -27,7 +27,7 @@ export async function createTeamFeature(local, options) {
     service = new TeamTaskService(directory,{...options,client,managed:config.version===2,recipe:config.recipe,coordinator:new WorkspaceCoordinator({limit:1})});
     let warning=null;
     if(config.version===2)runtime=new CoreRuntime({runtime:config.runtime,client,recipe:config.recipe,username:config.username,password:config.password,python,onUnavailable:()=>service.runtimeUnavailable()});
-    const feature = { enabled: true, service, get warning(){return runtime&&runtime.state!=='ready'?runtime.message:warning;}, get runtime(){return runtime?.status||{mode:'external',state:client.status.connected?'ready':'unavailable',message:'外部 Core 连接；聆泊不管理其进程'};}, get connected(){return runtime?runtime.ready:client.status.connected;}, ensureAvailable:()=>service.ensureAvailable(),
+    const feature = { enabled: true, service, get warning(){return runtime&&runtime.state!=='ready'?runtime.message:warning;}, get runtime(){return runtime?.status||{mode:'external',state:client.status.connected?'ready':'unavailable',message:'外部 Core 连接；Lingbo 不管理其进程'};}, get connected(){return runtime?runtime.ready:client.status.connected;}, ensureAvailable:()=>service.ensureAvailable(),
       restart:async()=>{if(!runtime)throw new Error('外部模式请由部署者管理服务');await runtime.start();return runtime.status;},
       async close(){let failure;try{await service.close();}catch(e){failure=e;}finally{if(runtime)await runtime.close();}if(failure)throw failure;}
     };

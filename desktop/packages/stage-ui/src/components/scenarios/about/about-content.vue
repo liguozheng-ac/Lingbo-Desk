@@ -10,8 +10,8 @@ const props = withDefaults(defineProps<{
   buildInfo?: AboutBuildInfo
   links?: AboutLink[]
 }>(), {
-  title: '聆泊',
-  highlight: 'Lingbo Desk',
+  title: 'Lingbo',
+  highlight: '',
   subtitle: '',
   links: () => ([
     { label: '工作台', href: 'http://127.0.0.1:3850/', icon: 'i-solar:home-smile-outline' },

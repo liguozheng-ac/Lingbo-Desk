@@ -1,5 +1,5 @@
 import { createToolExecutionBudget } from '../engine/src/runtime/tool-execution-boundary.js';
-export const REPORT_FACT_RULES = '生成报告或摘要时，先逐项复核数字、币种、单位、数量、付款比例及金额的来源。不同币种且资料没有提供带来源、日期和换算方向的汇率时，只能按原币列示金额，不得比较谁更便宜、金额更大或资金占用更多；付款比例更高不等于跨币种付款金额更大。允许比较明确的比例、数量、期限；缺少的信息标为待确认，不编造汇率、税率或交易条件。报告生成后用实际读取工具复核产物，再提交 work_finish；复核不保证业务正确，仍须人工审阅。Word 使用短标题和紧凑对比表，长校验值、完整路径及大段解释放在表格外的来源或正文中。';
+export const REPORT_FACT_RULES = '生成报告或摘要时，先逐项复核数字、币种、单位、数量、付款比例及金额的来源。工作服务明确记录用户确认的假设汇率时，只按该方向和数值做情景换算并注明假设，不称作实时汇率，不再索要汇率。不同币种且既没有该用户确认、资料也没有提供带来源、日期和换算方向的汇率时，只能按原币列示金额，不得比较谁更便宜、金额更大或资金占用更多；付款比例更高不等于跨币种付款金额更大。允许比较明确的比例、数量、期限；缺少的信息标为待确认，不编造汇率、税率或交易条件。报告生成后用实际读取工具复核产物，再提交 work_finish；复核不保证业务正确，仍须人工审阅。Word 使用短标题和紧凑对比表，长校验值、完整路径及大段解释放在表格外的来源或正文中。';
 // One receipt-only follow-up, with a shared hard budget across both model calls.
 export async function runVerifiedWork(call, options) {
   const limit = options.toolLoopLimits?.maxTotalCalls ?? 48;

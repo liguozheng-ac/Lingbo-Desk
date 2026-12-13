@@ -41,13 +41,14 @@ function render() {
   if (!visible.length) $('history').append(node('p', '暂无关联任务', 'muted'));
   $('approval-card').hidden = !job?.approval || job.status !== 'awaiting_approval';
   if (job) {
+    renderQuote(job, locked);
     $('task-title').textContent = job.request.split('\n')[0]; $('task-request').textContent = job.request;
-    $('task-status').textContent = view.label; $('task-status').className = `tag${job.status === 'completed' ? ' success' : ['awaiting_approval','interrupted','failed'].includes(job.status) ? ' warn' : ''}`;
+    $('task-status').textContent = job.clarification ? '等待补充汇率' : view.label; $('task-status').className = `tag${job.status === 'completed' ? ' success' : ['awaiting_approval','interrupted','failed'].includes(job.status) ? ' warn' : ''}`;
     $('task-meta').replaceChildren(node('span', `要求版本 ${job.version}`), node('span', job.modelProfile === 'ollama' ? '本地模型' : '云端模型'), node('span', `提交 ${time(job.createdAt)}`));
     $('pause').disabled = locked || !view.canPause; $('modify').disabled = locked || !view.canModify;
-    $('resume').disabled = locked || !view.canResume || (job.uncertain && !$('reviewed').checked); $('cancel').disabled = locked || !view.canCancel || job.status === 'cancel_requested';
+    $('resume').disabled = locked || !!job.clarification || !view.canResume || (job.uncertain && !$('reviewed').checked); $('cancel').disabled = locked || !view.canCancel || job.status === 'cancel_requested';
     const blocker = job.status === 'paused' && job.result ? `${job.error || '任务已暂停'}\n${job.error?.includes(job.result) ? '' : job.result}`.trim() : job.error;
-    $('review-row').hidden = !view.canResume; $('task-error').hidden = !blocker; $('task-error').textContent = blocker || '';
+    $('review-row').hidden = !view.canResume || !!job.clarification; $('task-error').hidden = !blocker || !!job.clarification; $('task-error').textContent = blocker || '';
     $('read-count').textContent = view.readCount; $('write-count').textContent = view.writtenCount;
     $('activity-label').textContent = `${state.online ? '根据真实执行回执更新' : '连接恢复前不代表当前进展'}；阶段标记表示已有证据，不代表语义正确。`;
     $('phases').replaceChildren(...view.phases.map((p,i) => { const li = node('li', undefined, `step${p.done ? ' done' : ''}${view.active && view.current === i ? ' current' : ''}`); const body = node('div'); body.append(node('strong', p.title), node('p', p.detail)); li.append(node('span', p.done ? '✓' : String(i + 1), 'step-icon'), body); return li; }));
@@ -60,6 +61,28 @@ function render() {
     $('activity-label').textContent = '接收任务后，根据真实执行记录更新。';
   }
   renderSources(job); renderResults(job, locked);
+}
+function renderQuote(job, locked) {
+  const box = $('quote-box'), summary = job.quoteSummary;
+  box.hidden = !job.clarification && !summary;
+  const key = job.id + ':' + job.version;
+  if (box.dataset.key !== key) { box.dataset.key = key; $('quote-rate').value = ''; }
+  $('quote-form').hidden = !job.clarification;
+  if (job.clarification) {
+    $('quote-title').textContent = '确认报价比较口径';
+    $('quote-text').textContent = job.clarification.question;
+    $('quote-rate').disabled = $('quote-convert').disabled = $('quote-original').disabled = locked;
+    $('quote-convert').onclick = () => {
+      const rate = $('quote-rate').value.trim();
+      if (!/^0\.\d{1,8}$/.test(rate) || Number(rate) <= 0) return notice('请输入大于 0、小于 1 的小数，最多 8 位小数。');
+      control('answer_quote', {answer: '按汇率' + rate}, job);
+    };
+    $('quote-original').onclick = () => control('answer_quote', {answer:'只列原币'}, job);
+  } else if (summary) {
+    $('quote-title').textContent = '含运费小计 · 未另加税费';
+    $('quote-text').textContent = summary.a.total + ' CNY  /  ' + summary.b.total + ' JPY。' +
+      (summary.rate ? '按假设汇率 1 日元兑 ' + summary.rate + ' 元人民币，日元报价折合 ' + summary.converted + ' 元人民币。' : '仅列原币，不作价格排名。');
+  }
 }
 function renderApproval(job, locked) {
   if (!job.approval || job.status !== 'awaiting_approval') { approvalBinding = ''; return; }

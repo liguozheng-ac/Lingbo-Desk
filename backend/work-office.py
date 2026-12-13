@@ -163,6 +163,22 @@ def run(options, output):
             for column in sheet.columns:
                 letter = column[0].column_letter
                 sheet.column_dimensions[letter].width = min(48, max(12, max(len(str(cell.value or '')) for cell in column) + 3))
+            if rows and rows[0] == ['核对项', '人民币报价', '日元报价']:
+                from openpyxl.styles import Alignment
+                sheet.sheet_view.showGridLines = False
+                sheet.sheet_properties.tabColor = '137872'
+                sheet.freeze_panes = 'B2'
+                for col in 'ABC':
+                    sheet.column_dimensions[col].width = 32
+                for number, row in enumerate(sheet.rows, 1):
+                    emphasis = row[0].value in ('含运费小计', '折合人民币')
+                    sheet.row_dimensions[number].height = 48 if number == 2 else 28
+                    for cell in row:
+                        cell.fill = PatternFill('solid', fgColor='183452' if number == 1 else 'DBF4F0' if emphasis else 'F4F7FB' if number % 2 == 0 else 'FFFFFF')
+                        cell.font = Font(bold=number == 1 or emphasis, color='FFFFFF' if number == 1 else '085F61' if emphasis else '183452')
+                        cell.alignment = Alignment(vertical='center', horizontal='left' if cell.column == 1 else 'center', wrap_text=True)
+                        if row[0].value == '折合人民币':
+                            cell.number_format = '#,##0.00'
         workbook.save(output)
         return {'sheets': len(sheets)}
     if operation == 'edit_xlsx':

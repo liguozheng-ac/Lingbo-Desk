@@ -26,9 +26,15 @@ export function normalizeAcceptance(value = []) {
   });
 }
 
-export async function verifyAcceptance(job, tools) {
+export async function verifyAcceptance(job, tools, readbacks = []) {
   const conditions = normalizeAcceptance(job.acceptance), checks = [];
   const samePath = (a, b) => typeof a === 'string' && path.relative(a, b) === '';
+  // Extra checks originate only from broker-verified reads of required outputs.
+  // They never replace a stricter submit-time condition or grant write access.
+  for (const read of readbacks) {
+    if (!conditions.some(c => samePath(tools.resolve(job, c.path), read.path)))
+      conditions.push({ path: read.path, sha256: read.sha256 });
+  }
   for (const condition of conditions) {
     job.controller.signal.throwIfAborted();
     const requested = tools.resolve(job, condition.path);
@@ -49,7 +55,8 @@ export async function verifyAcceptance(job, tools) {
     // Recheck both permission and hash after asynchronous extraction.
     tools.resolve(job, target); job.controller.signal.throwIfAborted();
     if (!fs.existsSync(target) || hashFile(target) !== before) throw new Error('验收期间目标文件发生变化');
-    checks.push({ path: target, sha256: before, receiptId: receipt.id, contentChecked: contentCheck, textScope: contentCheck ? path.extname(target).toLowerCase() === '.docx' ? 'docx_body_paragraphs_tables' : 'full_text' : null, matchedContains: condition.contains?.length || 0, matchedNotContains: condition.notContains?.length || 0 });
+    const read = readbacks.find(r => samePath(r.path, target) && r.sha256 === before);
+    checks.push({ path: target, ...(read ? { readReceiptId: read.id } : {}), sha256: before, receiptId: receipt.id, contentChecked: contentCheck, textScope: contentCheck ? path.extname(target).toLowerCase() === '.docx' ? 'docx_body_paragraphs_tables' : 'full_text' : null, matchedContains: condition.contains?.length || 0, matchedNotContains: condition.notContains?.length || 0 });
   }
   return { scope: conditions.length ? 'declared_outputs' : 'execution_only', at: new Date().toISOString(), version: job.version, checks, limitation: conditions.length ? '只验证声明的路径、哈希和精确文本条件；DOCX 仅检查正文段落及表格，不含页眉页脚等内容。不代表语义、排版或业务正确。' : '只验证执行记录及已记录文件状态，业务结果需要人工复核。' };
 }

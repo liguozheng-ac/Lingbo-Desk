@@ -1,6 +1,6 @@
 import { getConfig } from '../db.js'
 
-const DEFAULT_AGENT_NAME = '聆泊'
+const DEFAULT_AGENT_NAME = 'Lingbo'
 
 export function getAgentName() {
   return (getConfig('agent_name') || '').trim() || DEFAULT_AGENT_NAME

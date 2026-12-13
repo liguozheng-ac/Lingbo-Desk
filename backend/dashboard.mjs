@@ -64,7 +64,7 @@ async function refresh() {
     byId('status').textContent = `本机连接正常 · ${status.model?.name || '模型'} ${status.llm ? '已配置' : '未配置'} · ASR ${status.asr ? '就绪' : '未配置'} · TTS ${status.tts ? '就绪' : '未配置'}${status.settingsWarning ? `\n${status.settingsWarning}` : ''}${status.taskWarnings?.length ? '\n' + status.taskWarnings.join('\n') : ''}`;
     if (!personalLoaded) { await personal.refresh(); await services.refresh(); personalLoaded = true; }
     await work.refresh();
-    byId('desktop-state').textContent = status.lingboConnected ? 'Hiyori窗口已连接。语音输入请使用角色旁的麦克风按钮。' : '尚未收到Hiyori窗口连接。请启动“聆泊”；此网页的文字与任务功能可单独使用。';
+    byId('desktop-state').textContent = status.lingboConnected ? 'Lingbo 窗口已连接。语音输入请使用角色旁的麦克风按钮。' : '尚未收到 Lingbo 窗口连接。请启动“Lingbo”；此网页的文字与任务功能可单独使用。';
     if (!changingLanguage && document.activeElement !== byId('language')) byId('language').value = status.language;
     if (!eventConnectionStarted) { eventConnectionStarted = true; events(); }
     setTaskState();
@@ -234,7 +234,7 @@ byId('samples').addEventListener('click', async event => {
     audio = new Audio(url);
     audio.addEventListener('ended', () => { URL.revokeObjectURL(url); byId('sample-state').textContent = '试听结束。'; }, { once: true });
     await audio.play();
-    byId('sample-state').textContent = '正在播放。角色口型请在Hiyori窗口中体验。';
+    byId('sample-state').textContent = '正在播放。角色口型请在 Lingbo 窗口中体验。';
   } catch (error) { byId('sample-state').textContent = error.message; }
   finally { event.target.disabled = false; }
 });

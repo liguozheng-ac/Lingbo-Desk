@@ -98,7 +98,7 @@ export class TeamTaskService {
       }
       if (job.cancelRequested || this.closing) return await this.stop(job);
       job.status = 'starting'; job.runtimeStopped = false; job.setupState = 'unknown'; this.publish(job);
-      const team = await this.client.createTeam({ name: '聆泊任务 ' + job.id, workspace: job.cwd, agents: [{ assistant_id: this.recipe.leaderId, name: 'Coordinator', role: 'lead', model: this.recipe.leaderModel }, { assistant_id: this.recipe.workerId, name: 'Reviewer', role: 'teammate', model: this.recipe.workerModel }] });
+      const team = await this.client.createTeam({ name: 'Lingbo 任务 ' + job.id, workspace: job.cwd, agents: [{ assistant_id: this.recipe.leaderId, name: 'Coordinator', role: 'lead', model: this.recipe.leaderModel }, { assistant_id: this.recipe.workerId, name: 'Reviewer', role: 'teammate', model: this.recipe.workerModel }] });
       if (!objectId(team.id) || !Array.isArray(team.assistants) || team.assistants.length !== 2 || team.assistants.some(m => !objectId(m.slot_id) || !objectId(m.conversation_id)) || new Set(team.assistants.map(m=>m.conversation_id)).size!==2 || new Set(team.assistants.map(m=>m.slot_id)).size!==2 || team.assistants.filter(m => m.role === 'lead' && m.assistant_id===this.recipe.leaderId).length !== 1 || team.assistants.filter(m=>m.role==='teammate'&&m.assistant_id===this.recipe.workerId).length!==1) throw new Error('Invalid team binding');
       job.teamId = team.id; job.members = team.assistants; job.setupState = 'acknowledged'; this.publish(job);
       await this.client.setTeamReadOnly(job.teamId);

@@ -78,7 +78,7 @@ const uploadTaskKind = 'upload-display-model'
 const UploadPayloadSchema = v.object({ modelId: v.string(), requestId: v.string() })
 
 const displayModelsPresets: DisplayModel[] = [
-  { id: 'preset-live2d-lingbo-original-b', format: DisplayModelFormat.Live2dZip, type: 'url', url: presetLingboOriginalUrl, name: '聆泊 · 原创角色 B', previewImage: presetLingboOriginalPreview, importedAt: 1794394800000 },
+  { id: 'preset-live2d-lingbo-original-b', format: DisplayModelFormat.Live2dZip, type: 'url', url: presetLingboOriginalUrl, name: 'Lingbo · 原创角色 B', previewImage: presetLingboOriginalPreview, importedAt: 1794394800000 },
   { id: 'preset-live2d-1', format: DisplayModelFormat.Live2dZip, type: 'url', url: presetLive2dProUrl, name: 'Hiyori (Pro)', previewImage: presetLive2dPreview, importedAt: 1733113886840 },
   { id: 'preset-live2d-2', format: DisplayModelFormat.Live2dZip, type: 'url', url: presetLive2dFreeUrl, name: 'Hiyori (Free)', previewImage: presetLive2dPreview, importedAt: 1733113886840 },
   { id: 'preset-vrm-1', format: DisplayModelFormat.VRM, type: 'url', url: presetVrmAvatarAUrl, name: 'AvatarSample_A', previewImage: presetVrmAvatarAPreview, importedAt: 1733113886840 },

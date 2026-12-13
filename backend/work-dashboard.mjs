@@ -34,7 +34,7 @@ export function workPanel(api, activeSession) {
   }
   function render() {
     selected = state?.jobs.find(j => j.id === el('work-select').value);
-    el('work-state').textContent = selected ? `${labels[selected.status]} · 版本 ${selected.version} · 执行 ${selected.attempts} 次\n${selected.request}\n产物文件夹：${selected.output}\n${selected.error || ''}\n${selected.result || ''}` : '暂无工作任务。可在此输入，或直接对 Hiyori 说出工作要求。';
+    el('work-state').textContent = selected ? `${labels[selected.status]} · 版本 ${selected.version} · 执行 ${selected.attempts} 次\n${selected.request}\n产物文件夹：${selected.output}\n${selected.error || ''}\n${selected.result || ''}` : '暂无工作任务。可在此输入，或直接对 Lingbo 说出工作要求。';
     if (selected) el('work-state').textContent += `\n工具调用：${selected.toolCalls}/${selected.toolCallLimit}\n验收：${selected.verification ? selected.verification.limitation : '尚无验收结果'}\n固定条件：${JSON.stringify(selected.acceptance || [])}`;
     el('work-receipts').textContent = selected ? JSON.stringify(selected.receipts, null, 2) : '';
     el('work-approval').textContent = selected?.approval ? JSON.stringify(selected.approval, null, 2) : '暂无待确认动作。';

@@ -126,7 +126,7 @@ export class ExternalTaskService {
     if (!tool.title || !tool.input || detail.length > 16000 || this.sanitize(detail) !== detail || !options.some(o => o.kind === 'reject_once') || new Set(options.map(o => o.id)).size !== options.length) {
       this.addEvent(job, 'approval_unavailable', '许可请求缺少完整、可安全展示的动作信息，未放行'); this.publish(job); return Promise.resolve(cancel);
     }
-    const approval = { id: crypto.randomUUID(), version: job.version, attempt: job.attempt, toolCallId: request.toolCallId, title: tool.title, detail: JSON.parse(detail), options, expiresAt: new Date(Date.now()+this.approvalTimeoutMs).toISOString(), warning: '外部执行器的实际操作以其沙箱和审批为边界；这不提供聆泊内置工具的备份或回滚保证。' };
+    const approval = { id: crypto.randomUUID(), version: job.version, attempt: job.attempt, toolCallId: request.toolCallId, title: tool.title, detail: JSON.parse(detail), options, expiresAt: new Date(Date.now()+this.approvalTimeoutMs).toISOString(), warning: '外部执行器的实际操作以其沙箱和审批为边界；这不提供 Lingbo 内置工具的备份或回滚保证。' };
     job.approval = approval; job.status = 'awaiting_approval'; this.publish(job);
     return new Promise(resolve => {
       const settle = decision => { clearTimeout(timer); runtime.pending.delete(approval.id); if (job.approval?.id === approval.id) { job.approval = null; if (job.status === 'awaiting_approval') job.status = 'running'; this.publish(job); } resolve(decision); };

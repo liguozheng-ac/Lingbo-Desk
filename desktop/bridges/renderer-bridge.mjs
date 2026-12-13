@@ -76,14 +76,20 @@ async function start() {
     ...schema, id: schema.function.name, defaultActive: true,
     async execute(raw) {
       try {
-        const args = typeof raw === 'string' ? JSON.parse(raw) : raw
+        const args = typeof raw === 'string' ? JSON.parse(raw) : { ...raw }
         const sessionId = chat.activeSendSessionId || sessions.activeSessionId
         const turn = inputs.get(sessionId)
         if (!toolTurnAllowed(turn, schema.function.name.startsWith('lingbo_team') || schema.function.name === 'lingbo_submit_team_task'))
           throw new Error('后台通知或缺少原始对话轮次时不能执行工作工具')
         const turnId = inputs.get(sessionId)?.turnId || crypto.randomUUID()
         const fingerprint = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(args))))).map(b => b.toString(16).padStart(2, '0')).join('')
-        const response = await originalFetch(`${origin}${bridgeToolRoute(schema.function.name)}`, { method: 'POST', headers: { ...headers, 'X-Lingbo-Session': sessionId, 'X-Request-ID': `${turnId}:${fingerprint}` }, body: JSON.stringify(args), signal: AbortSignal.timeout(10000) })
+        if (schema.function.name === 'lingbo_work_control' && args.action === 'answer_quote')
+          throw new Error('本项补充需要用户直接回答或在工作台填写')
+        const original = turn.original
+        if (schema.function.name === 'lingbo_submit_work' && original)
+          args.originalInput = original
+        const routeHeaders = schema.function.name === 'lingbo_submit_team_task' && original ? { 'X-Lingbo-Turn-Input': encodeURIComponent(original) } : {}
+        const response = await originalFetch(`${origin}${bridgeToolRoute(schema.function.name)}`, { method: 'POST', headers: { ...headers, ...routeHeaders, 'X-Lingbo-Session': sessionId, 'X-Request-ID': `${turnId}:${fingerprint}` }, body: JSON.stringify(args), signal: AbortSignal.timeout(10000) })
         const result = await response.json()
         return JSON.stringify(response.ok ? result : { ok: false, error: result.error?.message || '工作任务请求失败' })
       }
@@ -107,7 +113,8 @@ async function start() {
   const removeBeforeSend = chat.onBeforeSend(async (message, context) => {
     const noticeOnly = noticeTurn(sessions, context)
     const command = noticeOnly ? null : parseCommand(message)
-    inputs.set(context.sessionId, { command, turnId: context.turnId, personal: noticeOnly ? null : personalInput(message), noticeOnly })
+    const original = !noticeOnly && typeof message === 'string' && message.length <= 800 ? message.trim() : ''
+    inputs.set(context.sessionId, { original, command, turnId: context.turnId, personal: noticeOnly ? null : personalInput(message), noticeOnly })
     voice.stampTurn(context, command?.action === 'stop_speech')
   })
   const removeAfterSend = chat.onAfterSend(async (_message, context) => {
@@ -121,13 +128,16 @@ async function start() {
     const current = providers.getProviderConfig('openai-compatible')
     if (name === 'stream' && options?.providerId === 'openai-compatible' && current?.baseUrl && new URL(current.baseUrl).origin === origin) {
       const requestHeaders = new Headers(options.headers)
-      for (const key of ['X-Lingbo-Command', 'X-Lingbo-Personal-Input', 'X-Lingbo-Notice', 'X-Voice-Trace']) requestHeaders.delete(key)
+      for (const key of ['X-Lingbo-Command', 'X-Lingbo-Personal-Input', 'X-Lingbo-Turn-Input', 'X-Lingbo-Notice', 'X-Voice-Trace']) requestHeaders.delete(key)
       const sessionId = chat.activeSendSessionId || sessions.activeSessionId
       requestHeaders.set('X-Lingbo-Session', sessionId)
       const command = inputs.get(sessionId)?.command
       const turnId = inputs.get(sessionId)?.turnId
       const personal = inputs.get(sessionId)?.personal
       if (inputs.get(sessionId)?.noticeOnly) requestHeaders.set('X-Lingbo-Notice', '1')
+      const original = inputs.get(sessionId)?.original
+      if (original && !personal)
+        requestHeaders.set('X-Lingbo-Turn-Input', encodeURIComponent(original))
       if (personal)
         requestHeaders.set('X-Lingbo-Personal-Input', encodeURIComponent(personal))
       if (turnId)
@@ -181,7 +191,7 @@ async function start() {
       ? `报告已经生成，可以在本机任务台${task.sourceId ? '下载 Word 报告' : '查看报告'}。`
       : task.status === 'cancelled' ? '报告任务已经取消。' : '报告任务失败，请在本机任务测试台查看错误。'
     toast(text)
-    notices.enqueue(`report:${task.id}`, task.sessionId, { source: 'lingbo-report-task', text: `聆泊任务 ${task.id}：${text} 请简短告知用户，不执行新任务。` })
+    notices.enqueue(`report:${task.id}`, task.sessionId, { source: 'lingbo-report-task', text: `Lingbo 任务 ${task.id}：${text} 请简短告知用户，不执行新任务。` })
     status.notices++
     await report('notice.accepted', { taskId: task.id, sessionId: task.sessionId, status: task.status })
   }
@@ -199,13 +209,15 @@ async function start() {
     if (event.type === 'work.snapshot') {
       const task = event.data
       if (!sessions.sessionMetas[task.sessionId]) return
-      const key = `${task.id}:${task.approval?.id || task.status}`
-      if ((['completed', 'failed', 'interrupted'].includes(task.status) || task.approval) && !notified.has(key)) {
+      // A reply from the workbench can arrive before the voice queue is free.
+      if (!task.clarification) notices.discard('question:' + task.id)
+      const key = `${task.id}:${task.approval?.id || (task.clarification ? 'question-' + task.version : task.status)}`
+      if ((['completed', 'failed', 'interrupted'].includes(task.status) || task.approval || task.clarification) && !notified.has(key)) {
         notified.add(key)
         localStorage.setItem(noticeKey, JSON.stringify([...notified].slice(-100)))
-        const text = task.approval ? '工作任务需要确认，请打开本机任务台查看具体动作。' : task.status === 'completed' ? '工作任务已结束，可以在任务台查看产物和执行回执。' : '工作任务未完成，请在任务台查看原因。'
+        const text = task.clarification?.question || (task.approval ? '工作任务需要确认，请打开本机任务台查看具体动作。' : task.status === 'completed' ? '工作任务已结束，可以在任务台查看产物和执行回执。' : '工作任务未完成，请在任务台查看原因。')
         toast(text)
-        notices.enqueue(`work:${task.id}`, task.sessionId, { source: 'lingbo-work-task', text: `${text} 任务编号 ${task.id}。这是状态通知，不执行新任务。只用一两句简短汇报，具体过程留在任务台。` })
+        notices.enqueue(task.clarification ? 'question:' + task.id : `work:${task.id}`, task.sessionId, { source: 'lingbo-work-task', text: task.clarification ? `${text} 请直接向用户询问，并保留两种回答方式。` : `${text} 任务编号 ${task.id}。这是状态通知，不执行新任务。只用一两句简短汇报，具体过程留在任务台。` })
       }
       return
     }
@@ -241,7 +253,7 @@ async function start() {
         throw new Error('Task event connection rejected')
       await synchronize(sessionId)
       if (status.lastError)
-        toast('聆泊任务连接已恢复。')
+        toast('Lingbo 任务连接已恢复。')
       status.lastError = null
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
       let pending = ''
@@ -262,7 +274,7 @@ async function start() {
     catch (error) {
       if (!lifetime.signal.aborted && connection.signal.reason !== 'session-changed') {
         if (!status.lastError)
-          toast('聆泊任务连接已断开，正在自动重连；请勿重复提交任务。')
+          toast('Lingbo 任务连接已断开，正在自动重连；请勿重复提交任务。')
         status.lastError = error.message
       }
     }

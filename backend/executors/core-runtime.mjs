@@ -70,7 +70,7 @@ export class CoreRuntime {
     }catch(error){
       this.client.disconnect();this.onUnavailable();
       if(this.job&&!this.job.closed){try{await this.job.stop();}catch{this.cleanupPending=true;}}
-      const safeReasons=new Set(['团队运行配置无效','团队运行程序校验失败，未启动','团队目录必须存在且不能使用链接','团队目录缺少专用运行标记','团队服务端口已占用，不会接管或关闭其它程序','团队服务启动超时','该团队数据目录已由另一聆泊服务占用','团队进程组启动失败','团队进程守护程序不可用','执行器配置缺失','执行器未就绪']);
+      const safeReasons=new Set(['团队运行配置无效','团队运行程序校验失败，未启动','团队目录必须存在且不能使用链接','团队目录缺少专用运行标记','团队服务端口已占用，不会接管或关闭其它程序','团队服务启动超时','该团队数据目录已由另一 Lingbo 服务占用','团队进程组启动失败','团队进程守护程序不可用','执行器配置缺失','执行器未就绪']);
       const reason=error.code==='CORE_AUTH_EXPIRED'?'Core 登录失败，请检查本机凭据':safeReasons.has(error.message)?error.message:'请检查团队程序、目录及执行器登录状态';
       if(!this.closing){this.state='failed';this.message=this.cleanupPending?'团队进程清理未确认，请先核对；已阻止再次启动':`团队服务未就绪：${reason}。修正后点击检查并启动。`;}
       throw Error(this.message);

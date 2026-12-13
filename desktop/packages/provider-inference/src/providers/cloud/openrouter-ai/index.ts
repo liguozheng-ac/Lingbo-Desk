@@ -12,7 +12,7 @@ import { defineProvider } from '../../registry'
 
 export const OPENROUTER_ATTRIBUTION_HEADERS: Record<string, string> = {
   'HTTP-Referer': 'http://127.0.0.1:3850/',
-  'X-OpenRouter-Title': 'Lingbo Desk',
+  'X-OpenRouter-Title': 'Lingbo',
 }
 
 const openRouterConfigSchema = z.object({

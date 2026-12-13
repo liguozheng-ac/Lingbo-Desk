@@ -20,10 +20,10 @@ export function createWorkspaceWindow({ BrowserWindow, Menu, app, origin, versio
         if (!target.isDestroyed() && !isClosing()) focus(target);
         return target;
       }
-      const target = new BrowserWindow({ title: `聆泊 ${version} · 任务工作台`, width: 1240, height: 880, minWidth: 820, minHeight: 600, show: false, backgroundColor: '#f7f6fa', webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false } });
+      const target = new BrowserWindow({ title: `Lingbo ${version} · 任务工作台`, width: 1240, height: 880, minWidth: 820, minHeight: 600, show: false, backgroundColor: '#f7f6fa', webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false } });
       window = target;
       target.on('page-title-updated', e => e.preventDefault());
-      target.setMenu(Menu.buildFromTemplate([{ label: '聆泊', submenu: [{ label: '显示角色与语音入口', click: showCharacter }, { type: 'separator' }, { label: '退出聆泊（关闭全部窗口与后台）', accelerator: 'CmdOrCtrl+Q', click: () => app.quit() }] }, { label: '编辑', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] }]));
+      target.setMenu(Menu.buildFromTemplate([{ label: 'Lingbo', submenu: [{ label: '显示角色与语音入口', click: showCharacter }, { type: 'separator' }, { label: '退出 Lingbo（关闭全部窗口与后台）', accelerator: 'CmdOrCtrl+Q', click: () => app.quit() }] }, { label: '编辑', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] }]));
       target.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       for (const event of ['will-navigate', 'will-redirect']) target.webContents.on(event, (e, url) => { if (!allowed(url)) e.preventDefault(); });
       target.webContents.on('will-attach-webview', e => e.preventDefault());
@@ -61,7 +61,7 @@ export function createTeamAlerts({BrowserWindow,screen,openTeam,isClosing}) {
     close();
     const {workArea:w}=screen.getPrimaryDisplay();
     const target = popup = new BrowserWindow({
-      title:'聆泊 · 团队通知', width:344,height:114,x:w.x+w.width-364,y:w.y+22,
+      title:'Lingbo · 团队通知', width:344,height:114,x:w.x+w.width-364,y:w.y+22,
       frame:false,show:false,resizable:false,movable:false,alwaysOnTop:true,
       skipTaskbar:true,focusable:false,backgroundColor:'#fffaff',
       webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,webviewTag:false}
@@ -77,7 +77,7 @@ export function createTeamAlerts({BrowserWindow,screen,openTeam,isClosing}) {
     const html = `<!doctype html><meta charset=utf-8><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">
     <style>*{box-sizing:border-box}body{margin:0;background:linear-gradient(110deg,#f3efff,white);font:13px 'Microsoft YaHei UI',sans-serif;color:#312447;border:1px solid #ddd3ff;padding:14px 18px;height:114px}
     strong{font-size:16px}b{font-size:12px;color:#7150cb;margin-right:12px}p{color:#655e78;margin:7px 0}a{color:#6647c8;text-decoration:none;font-weight:600}a:first-child{float:right;font-size:16px}</style>
-    <a href="https://lingbo.invalid/close" aria-label="关闭">×</a><b>聆泊</b><strong>${copy[0]}</strong><p>${copy[1]}</p><a href="https://lingbo.invalid/view">${copy[2]} →</a>`;
+    <a href="https://lingbo.invalid/close" aria-label="关闭">×</a><b>Lingbo</b><strong>${copy[0]}</strong><p>${copy[1]}</p><a href="https://lingbo.invalid/view">${copy[2]} →</a>`;
     try {
       await target.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));
       if (target!==popup || target.isDestroyed()) return;

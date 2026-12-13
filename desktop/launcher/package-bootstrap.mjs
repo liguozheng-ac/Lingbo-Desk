@@ -35,7 +35,7 @@ else {
     const window = BrowserWindow.getAllWindows().find(w => { try { const url = new URL(w.webContents.getURL()); return url.origin === settings.rendererOrigin && url.searchParams.get('fullscreen-host') === 'main-window'; } catch { return false; } });
     if (window) { if (window.isMinimized()) window.restore(); window.show(); window.focus(); }
   } });
-  const openWorkspace = () => { if (gatewayReady && !quitting) void app.whenReady().then(() => workspaceWindow.open()).catch(() => { log('workspace.open_failed'); dialog.showErrorBox('任务工作台暂未打开', '请从聆泊托盘菜单重试；已有任务不会因此被重复提交。'); }); };
+  const openWorkspace = () => { if (gatewayReady && !quitting) void app.whenReady().then(() => workspaceWindow.open()).catch(() => { log('workspace.open_failed'); dialog.showErrorBox('任务工作台暂未打开', '请从 Lingbo 托盘菜单重试；已有任务不会因此被重复提交。'); }); };
   const alerts = createTeamAlerts({ BrowserWindow, screen, isClosing:()=>quitting,
     openTeam:message=>void workspaceWindow.open(message).catch(()=>log('workspace.open_failed')) });
   app.on('lingbo:open-workspace', openWorkspace);
@@ -118,7 +118,7 @@ else {
       // Awaiting whenReady here would deadlock both the setup and character windows.
       void app.whenReady().then(async () => {
         if (quitting) return;
-        setupWindow = new BrowserWindow({ title: '聆泊 · 首次配置', width: 1000, height: 800, webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true } });
+        setupWindow = new BrowserWindow({ title: 'Lingbo · 首次配置', width: 1000, height: 800, webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true } });
         setupWindow.on('closed', () => { setupWindow = null; });
         setupWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
         setupWindow.webContents.on('will-navigate', (event, url) => { if (new URL(url).origin !== settings.gatewayOrigin) event.preventDefault(); });
@@ -127,6 +127,6 @@ else {
     }
   } catch (error) {
     await closeResources().catch(() => {}); exitReady = true;
-    await app.whenReady(); dialog.showErrorBox('Lingbo Desk 启动失败', error.message); app.exit(1);
+    await app.whenReady(); dialog.showErrorBox('Lingbo 启动失败', error.message); app.exit(1);
   }
 }

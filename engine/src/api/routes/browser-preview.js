@@ -14,7 +14,7 @@ export async function handleBrowserPreviewRoutes(req, res, url, { requireLocalOr
       result = { backend: 'browserskill', browserskill: await getBrowserSkillStatus(), tasks: browserTasks(),
         environment_override: !!(process.env.LINGBO_BSK_PATH || process.env.LINGBO_BSK_BROWSER) }
     } else if (req.method === 'POST' && url.pathname === '/browser-backend/settings') {
-      if (browserTasks().length) throw new Error('请先关闭聆泊的所有浏览器任务，再更改路径或配置')
+      if (browserTasks().length) throw new Error('请先关闭 Lingbo 的所有浏览器任务，再更改路径或配置')
       if (process.env.LINGBO_BSK_PATH || process.env.LINGBO_BSK_BROWSER) throw new Error('环境变量已锁定配置，请在启动配置中修改')
       const body = await readJsonBody(req, { maxBytes: 8192 })
       const binary = String(body.binary || '').trim()

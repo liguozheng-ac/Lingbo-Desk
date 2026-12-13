@@ -15,6 +15,12 @@ test('voice text boundary binds team tasks to the character session, keeps appro
  const grant=await api('/work/permissions',{action:'grant',directory:cwd,mode:'read',revision:status.value.permissions.revision}),rootId=grant.value.roots[0].id;
  const chat=(text,owner='role-owner',extra={})=>api('/v1/chat/completions',{messages:[{role:'user',content:text}],tools:teamSchemas,stream:false},owner,extra);
  const echo=JSON.parse((await chat('请交给团队读取已授权资料')).value.choices[0].message.content);assert(echo.tools.some(t=>t.function.name==='lingbo_submit_team_task'));assert(echo.system.join('\n').includes('团队任务是独立'));
+ const routed=async text=>JSON.parse((await api('/v1/chat/completions',{messages:[{role:'user',content:'desktop wrapper'}],tools:[...teamSchemas,{type:'function',function:{name:'lingbo_submit_work'}}],stream:false},'role-owner',{'X-Lingbo-Turn-Input':encodeURIComponent(text)})).value.choices[0].message.content);
+ const auto=await routed('请核对 files 目录的两份合同，生成差异.md');
+ assert(auto.tools.some(t=>t.function.name==='lingbo_submit_team_task'));assert(!auto.tools.some(t=>t.function.name==='lingbo_submit_work'));
+ const office=await routed('请核对 files 目录的两份报价，生成报告.docx');
+ assert(!office.tools.some(t=>t.function.name==='lingbo_submit_team_task'));assert(office.tools.some(t=>t.function.name==='lingbo_submit_work'));
+ assert.notEqual((await api('/teams/chat-submit',{rootId,request:'Bad target',outputs:['other.md']},'role-owner',{'X-Lingbo-Turn-Input':encodeURIComponent('请核对 files 目录的两份合同，生成差异.md')})).status,200);
  const notice=JSON.parse((await chat('生成测试报告','role-owner',{'X-Lingbo-Notice':'1'})).value.choices[0].message.content);assert.deepEqual(notice.tools,[]);assert.equal((await api('/status')).value.jobs.length,0);
  const memoryNotice=await chat('请记住：这不是用户记忆指令','role-owner',{'X-Lingbo-Notice':'1'});assert.equal(memoryNotice.status,200);assert.equal((await api('/status')).value.memoryCount,0);
  const context=await api('/teams/chat-context',{});assert.equal(context.value.directories[0].rootId,rootId);
