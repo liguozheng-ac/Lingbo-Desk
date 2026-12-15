@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="650" viewBox="0 0 1500 650" role="img" aria-labelledby="title desc">
+  <title id="title">Lingbo runtime architecture</title>
+  <desc id="desc">The desktop calls the local gateway. It connects to model and speech providers, a background worker and the optional agent team.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1">
+      <stop stop-color="#f6f6ff"/><stop offset="1" stop-color="#fbf4fa"/>
+    </linearGradient>
+    <linearGradient id="service" x2="1" y2=".3">
+      <stop stop-color="#463077"/><stop offset="1" stop-color="#7052b5"/>
+    </linearGradient>
+    <style>
+      text { font-family: "Segoe UI","Noto Sans CJK SC","Microsoft YaHei",Arial,sans-serif; text-anchor:middle; fill:#221e37; font-size:32px; font-weight:650 }
+      .label { font-size:26px; font-weight:400; fill:#524966 }
+      .caption { font-size:22px; font-weight:500; fill:#66528c }
+      .onDark { fill:white }
+    </style>
+  </defs>
+  <rect width="1500" height="650" rx="26" fill="url(#bg)"/>
+  <g stroke="#9079c2" fill="none" stroke-width="3">
+    <path d="M750 153V228 M750 366V448 M265 448V428Q265 407 286 407H1214Q1235 407 1235 428V448"/>
+    <path d="M741 164L750 153L759 164 M741 217L750 228L759 217"/>
+  </g>
+  <rect x="285" y="28" width="930" height="125" rx="24" fill="#fff" stroke="#e0d9f2" stroke-width="2"/>
+  <text x="750" y="78" class="">Windows desktop · Electron + Vue</text>
+  <text x="750" y="121" class="label">Live2D companion   /   Voice and chat   /   Workbench</text>
+  <text x="913" y="198" class="caption">HTTP  ·  SSE  ·  IPC</text>
+  <rect x="170" y="228" width="1160" height="138" rx="24" fill="url(#service)" stroke="none" stroke-width="2"/>
+  <text x="750" y="278" class="onDark">Local gateway · Node.js</text>
+  <text x="750" y="321" class="label onDark">Sessions   /   Routing   /   Permissions   /   Task state   /   File checks</text>
+  <circle cx="265" cy="447" r="5" fill="#9079c2"/>
+  <circle cx="750" cy="447" r="5" fill="#9079c2"/>
+  <circle cx="1235" cy="447" r="5" fill="#9079c2"/>
+  <rect x="41" y="448" width="448" height="168" rx="24" fill="#fff" stroke="#e0d9f2" stroke-width="2"/>
+  <text x="265" y="498" class="">Models and speech</text>
+  <text x="265" y="541" class="label">DeepSeek  /  Ollama</text>
+  <text x="265" y="577" class="label">ASR and TTS adapters</text>
+  <rect x="526" y="448" width="448" height="168" rx="24" fill="#fff" stroke="#e0d9f2" stroke-width="2"/>
+  <text x="750" y="498" class="">Background worker</text>
+  <text x="750" y="541" class="label">Tool calls via gateway</text>
+  <text x="750" y="577" class="label">Files  /  Office  /  Browser</text>
+  <rect x="1011" y="448" width="448" height="168" rx="24" fill="#fff" stroke="#e0d9f2" stroke-width="2"/>
+  <text x="1235" y="498" class="">Agent team · optional</text>
+  <text x="1235" y="541" class="label">AionCore  /  ACP</text>
+  <text x="1235" y="577" class="label">Codex + DeepSeek Harness</text>
+</svg>
