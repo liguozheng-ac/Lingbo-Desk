@@ -134,7 +134,7 @@ async function refresh() {
     state.activeOwner = status.lingboConnected ? status.activeLingboSessionId || '' : ''; state.jobs = work.jobs; state.online = true;
     $('voice-title').textContent = status.lingboConnected ? '桌面角色已连接' : '桌面角色尚未连接';
     $('voice-detail').textContent = status.lingboConnected ? '开启角色麦克风，即可边聊边工作' : '可以先完成资料任务，语音需启动桌面角色';
-    if (!state.selected) { const saved = sessionStorage.getItem('lingbo-workspace-task'); if (state.jobs.some(j => j.id === saved)) { state.selected = saved; state.compose = false; } }
+    if (!state.selected) { const saved = new URL(location.href).searchParams.get('task') || sessionStorage.getItem('lingbo-workspace-task'); if (state.jobs.some(j => j.id === saved)) { state.selected = saved; state.compose = false; } }
     if (state.pending) { const found = state.jobs.find(j => j.sessionId === state.pending.owner && j.requestId === state.pending.requestId); if (found) { clearPending(); select(found); notice('任务已接收，已恢复上次提交结果。'); } }
     render();
   } catch (error) { state.online = false; state.token = ''; render(); $('connection-label').title = error.message; }

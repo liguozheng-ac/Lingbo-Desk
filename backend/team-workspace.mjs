@@ -87,7 +87,7 @@ function render(){
    action('下载',()=>download(job,a));
    row.append(body,actions);return row;
  }):[node('p','完成文件核验后，可在这里打开或下载产物。')]);
- $('verification').textContent=job?.verification?.verified ? '文件和原件已核对，报告中的数据与结论仍需复核。' : job?.verification ? '本轮未通过全部交付检查，请核对执行记录和原件。' : '';
+ $('verification').textContent=job?.verification?.verified ? '文件和原件已核对，报告中的数据与结论仍需复核。' : job?.verification ? job.verification.conflict || (!job.verification.verified && job.verification.limitation?.startsWith('Word ') ? job.verification.limitation : '') || '本轮未通过全部交付检查，请核对执行记录和原件。' : '';
  $('submit-hint').textContent=state.pending?'核对复用原请求编号，不创建第二项任务。':view.blocked?'当前有执行中或待核对的任务，请先处理该任务。':'后台执行时仍可使用普通聊天。';
  $('approval-expired').hidden=!view.expired;updateCountdowns();
  let receipt=state.approvalReceipt;try{receipt||=safeApprovalReceipt(JSON.parse(sessionStorage.getItem('lingbo-team-approval-result')));}catch{}renderApprovalReceipt(receipt?.owner===state.owner?receipt:null);

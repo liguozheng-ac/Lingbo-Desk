@@ -13,7 +13,7 @@ import { watch } from 'vue'
 import { parseCommand, personalInput } from './lingbo-commands'
 import { attachVoiceDiagnostics } from './lingbo-voice'
 import { bridgeSchemas } from './lingbo-work-schema'
-import { createTaskNoticeQueue, taskNoticeBusy } from './lingbo-task-notices'
+import { createApprovalTurns, createTaskNoticeQueue, taskNoticeBusy } from './lingbo-task-notices'
 import { teamSchemas } from './lingbo-team-schema'
 import { teamTaskNotice } from './lingbo-team-notices'
 import { bridgeToolRoute, noticeTurn, toolTurnAllowed, settleToolTurn } from './lingbo-team-tools'
@@ -64,6 +64,8 @@ async function start() {
   const originalFetch = window.fetch.bind(window)
   const status = { ready: true, snapshots: 0, notices: 0, stops: 0, modelRequests: 0, lastTaskId: null, lastError: null }
   window.__lingboBridge = status
+  if(runtimeOrigin)void import('./lingbo-companion.mjs').then(({mountCompanion})=>
+    mountCompanion({pinia,chat,sessions,origin,headers,fetch:originalFetch,signal:lifetime.signal})).catch(()=>{status.lastError='角色中心初始化失败'})
   const noticeKey = 'lingbo/validated-task-notices'
   const notified = new Set(JSON.parse(localStorage.getItem(noticeKey) || '[]'))
   const inputs = new Map()
@@ -98,7 +100,6 @@ async function start() {
   })))
   status.workToolNames = bridgeSchemas.map(s => s.function.name)
   status.teamToolNames = teamSchemas.map(s => s.function.name)
-  const voice = attachVoiceDiagnostics(pinia, report)
   const notices = createTaskNoticeQueue({
     isBusy(sessionId) {
       const host = pinia._s.get('voice')
@@ -106,12 +107,30 @@ async function start() {
         sending: chat.sending, inputActive: !!host?.controller.activeInput,
         inputPhase: host?.state?.phase, activeTurns: host?.activeTurns })
     },
-    deliver: (sessionId, notice) => chat.notifyConversation(sessionId, notice),
+    deliver: (sessionId, notice, key) => chat.notifyConversation(sessionId, approvals.bind(key, sessionId, notice)),
     onError: error => { status.lastError = error.message },
   })
+  const approvals = createApprovalTurns({
+    queue: notices,
+    interrupt(turn) {
+      // A notification can still be playing after its chat send has settled.
+      const host = pinia._s.get('voice')
+      const stopped = host?.interrupt([turn], 'manual-chat').done
+      void Promise.all([stopped, chat.cancelTurn(turn)]).catch(error => { status.lastError = error.message })
+    },
+    async current(sessionId, ref, signal) {
+      const response = await originalFetch(origin + '/notice/current', {
+        headers: { ...headers, 'X-Lingbo-Session': sessionId, 'X-Lingbo-Notice': ref },
+        signal: AbortSignal.any([lifetime.signal, signal, AbortSignal.timeout(2000)]),
+        cache: 'no-store',
+      })
+      return response.ok && (await response.json()).current === true && sessions.activeSessionId === sessionId
+    },
+  })
+  const voice = attachVoiceDiagnostics(pinia, report, approvals.canPlay)
   let heartbeat
   const removeBeforeSend = chat.onBeforeSend(async (message, context) => {
-    const noticeOnly = noticeTurn(sessions, context)
+    const noticeOnly = !!approvals.header(context) || noticeTurn(sessions, context)
     const command = noticeOnly ? null : parseCommand(message)
     const original = !noticeOnly && typeof message === 'string' && message.length <= 800 ? message.trim() : ''
     inputs.set(context.sessionId, { original, command, turnId: context.turnId, personal: noticeOnly ? null : personalInput(message), noticeOnly })
@@ -134,7 +153,7 @@ async function start() {
       const command = inputs.get(sessionId)?.command
       const turnId = inputs.get(sessionId)?.turnId
       const personal = inputs.get(sessionId)?.personal
-      if (inputs.get(sessionId)?.noticeOnly) requestHeaders.set('X-Lingbo-Notice', '1')
+      if (inputs.get(sessionId)?.noticeOnly) requestHeaders.set('X-Lingbo-Notice', approvals.header({ sessionId, turnId }) || '1')
       const original = inputs.get(sessionId)?.original
       if (original && !personal)
         requestHeaders.set('X-Lingbo-Turn-Input', encodeURIComponent(original))
@@ -191,24 +210,27 @@ async function start() {
       ? `报告已经生成，可以在本机任务台${task.sourceId ? '下载 Word 报告' : '查看报告'}。`
       : task.status === 'cancelled' ? '报告任务已经取消。' : '报告任务失败，请在本机任务测试台查看错误。'
     toast(text)
-    notices.enqueue(`report:${task.id}`, task.sessionId, { source: 'lingbo-report-task', text: `Lingbo 任务 ${task.id}：${text} 请简短告知用户，不执行新任务。` })
+    notices.enqueue(`report:${task.id}`, task.sessionId, { source: 'lingbo-report-task', text: `${text} 请简短告知用户，不念编号，不执行新任务。` })
     status.notices++
     await report('notice.accepted', { taskId: task.id, sessionId: task.sessionId, status: task.status })
   }
   async function handle(event) {
     if (event.type === 'team.snapshot') {
+      if (!sessions.sessionMetas[event.data.sessionId]) return
+      const approval = approvals.update(`team:${event.data.id}`, event.data)
       const item = teamTaskNotice(event.data)
-      if (!item || !sessions.sessionMetas[item.sessionId] || notified.has(item.key)) return
+      if (!item || notified.has(item.key)) return
       notified.add(item.key)
       localStorage.setItem(noticeKey, JSON.stringify([...notified].slice(-100)))
       if (sessions.activeSessionId === item.sessionId) toast(item.text)
-      notices.enqueue(`team:${item.taskId}`, item.sessionId, item.notice)
+      notices.enqueue(`team:${item.taskId}`, item.sessionId, { ...item.notice, approval })
       status.notices++
       return
     }
     if (event.type === 'work.snapshot') {
       const task = event.data
       if (!sessions.sessionMetas[task.sessionId]) return
+      const approval = approvals.update(`work:${task.id}`, task)
       // A reply from the workbench can arrive before the voice queue is free.
       if (!task.clarification) notices.discard('question:' + task.id)
       const key = `${task.id}:${task.approval?.id || (task.clarification ? 'question-' + task.version : task.status)}`
@@ -217,7 +239,7 @@ async function start() {
         localStorage.setItem(noticeKey, JSON.stringify([...notified].slice(-100)))
         const text = task.clarification?.question || (task.approval ? '工作任务需要确认，请打开本机任务台查看具体动作。' : task.status === 'completed' ? '工作任务已结束，可以在任务台查看产物和执行回执。' : '工作任务未完成，请在任务台查看原因。')
         toast(text)
-        notices.enqueue(task.clarification ? 'question:' + task.id : `work:${task.id}`, task.sessionId, { source: 'lingbo-work-task', text: task.clarification ? `${text} 请直接向用户询问，并保留两种回答方式。` : `${text} 任务编号 ${task.id}。这是状态通知，不执行新任务。只用一两句简短汇报，具体过程留在任务台。` })
+        notices.enqueue(task.clarification ? 'question:' + task.id : `work:${task.id}`, task.sessionId, { source: 'lingbo-work-task', approval, text: task.clarification ? `${text} 请直接向用户询问，并保留两种回答方式。` : `${text} 这是状态通知，不念编号，不执行新任务。只用一两句简短汇报，具体过程留在任务台。` })
       }
       return
     }

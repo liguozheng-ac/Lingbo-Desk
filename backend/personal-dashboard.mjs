@@ -1,18 +1,22 @@
 const el = id => document.getElementById(id);
-export function personalPanel(api) {
+export function personalPanel(api, skillsOnly=false) {
   let state;
   let resourceFiles = [];
   const message = (id, text) => { el(id).textContent = text; };
   async function refresh() {
-    state = await api('/personal');
-    const selectedMemory = el('memory-select').value, selectedSkill = el('skill-select').value;
-    el('model-choice').replaceChildren(...state.profiles.map(p => new Option(p.name, p.id)));
-    el('model-choice').value = state.model;
-    message('model-current', '当前模型：' + state.profiles.find(p => p.id === state.model).name);
-    el('memory-select').replaceChildren(new Option('新增记忆', ''), ...state.memories.map(m => new Option(m.title, m.id)));
-    el('memory-select').value = state.memories.some(m => m.id === selectedMemory) ? selectedMemory : '';
+    state = await api(skillsOnly?'/personal/skills':'/personal');
+    const selectedSkill = el('skill-select').value;
+    if(!skillsOnly){
+      const selectedMemory = el('memory-select').value;
+      el('model-choice').replaceChildren(...state.profiles.map(p => new Option(p.name, p.id)));
+      el('model-choice').value = state.model;
+      message('model-current', '当前模型：' + state.profiles.find(p => p.id === state.model).name);
+      el('memory-select').replaceChildren(new Option('新增记忆', ''), ...state.memories.map(m => new Option(m.title, m.id)));
+      el('memory-select').value = state.memories.some(m => m.id === selectedMemory) ? selectedMemory : '';
+    }
     el('skill-select').replaceChildren(new Option('新增技能', ''), ...state.skills.map(s => new Option(`${s.enabled ? '已启用' : '已禁用'} · ${s.name || s.id}${s.changed ? '（文件已更新）' : ''}${s.error ? '（格式错误）' : ''}`, s.id)));
     el('skill-select').value = state.skills.some(s => s.id === selectedSkill) ? selectedSkill : '';
+    if(skillsOnly)return;
     const reportSelected = [...el('report-skills').selectedOptions].map(o => o.value);
     el('report-skills').replaceChildren(...state.skills.filter(s => s.enabled && ['report', 'both'].includes(s.scope)).map(s => new Option(s.name, s.id, false, reportSelected.includes(s.id))));
     message('memory-count', `已保存 ${state.memories.length} 条。只保存明确提交的内容，不自动提取聊天。`);
@@ -22,31 +26,33 @@ export function personalPanel(api) {
     try { await fn(); await refresh(); } catch (error) { message(status, error.message); }
     finally { button.disabled = false; }
   }
-  el('model-probe').addEventListener('click', e => action(e.target, 'model-state', async () => {
-    message('model-state', '正在检查，首次加载本地模型可能较慢…');
-    const result = await api('/personal/model/probe', { id: el('model-choice').value }, { timeout: 190000 });
-    message('model-state', `连接通过：${result.model} · ${Math.round(result.elapsedMs / 100) / 10} 秒。本次未切换。`);
-  }));
-  el('model-select').addEventListener('click', e => action(e.target, 'model-state', async () => {
-    message('model-state', '正在验证并切换…');
-    const result = await api('/personal/model/select', { id: el('model-choice').value, revision: state.revision }, { timeout: 190000 });
-    message('model-state', `已切换为 ${result.model}，聊天与新报告共用此选择。`);
-  }));
-  el('memory-select').addEventListener('change', () => {
-    const item = state.memories.find(m => m.id === el('memory-select').value);
-    el('memory-title').value = item?.title || ''; el('memory-text').value = item?.text || '';
-  });
-  el('memory-save').addEventListener('click', e => action(e.target, 'memory-state', async () => {
-    const id = el('memory-select').value;
-    await api('/personal/memory', { action: id ? 'update' : 'add', id, title: el('memory-title').value, text: el('memory-text').value, revision: state.revision });
-    message('memory-state', '记忆已保存，之后的新请求会引用。');
-  }));
-  el('memory-delete').addEventListener('click', e => action(e.target, 'memory-state', async () => {
-    const id = el('memory-select').value; if (!id) throw new Error('请先选择一条记忆');
-    await api('/personal/memory', { action: 'delete', id, revision: state.revision });
-    el('memory-title').value = ''; el('memory-text').value = '';
-    message('memory-state', '已删除；历史聊天和已经创建的任务记录仍保留。');
-  }));
+  if(!skillsOnly){
+    el('model-probe').addEventListener('click', e => action(e.target, 'model-state', async () => {
+      message('model-state', '正在检查，首次加载本地模型可能较慢…');
+      const result = await api('/personal/model/probe', { id: el('model-choice').value }, { timeout: 190000 });
+      message('model-state', `连接通过：${result.model} · ${Math.round(result.elapsedMs / 100) / 10} 秒。本次未切换。`);
+    }));
+    el('model-select').addEventListener('click', e => action(e.target, 'model-state', async () => {
+      message('model-state', '正在验证并切换…');
+      const result = await api('/personal/model/select', { id: el('model-choice').value, revision: state.revision }, { timeout: 190000 });
+      message('model-state', `已切换为 ${result.model}，聊天与新报告共用此选择。`);
+    }));
+    el('memory-select').addEventListener('change', () => {
+      const item = state.memories.find(m => m.id === el('memory-select').value);
+      el('memory-title').value = item?.title || ''; el('memory-text').value = item?.text || '';
+    });
+    el('memory-save').addEventListener('click', e => action(e.target, 'memory-state', async () => {
+      const id = el('memory-select').value;
+      await api('/personal/memory', { action: id ? 'update' : 'add', id, title: el('memory-title').value, text: el('memory-text').value, revision: state.revision });
+      message('memory-state', '记忆已保存，之后的新请求会引用。');
+    }));
+    el('memory-delete').addEventListener('click', e => action(e.target, 'memory-state', async () => {
+      const id = el('memory-select').value; if (!id) throw new Error('请先选择一条记忆');
+      await api('/personal/memory', { action: 'delete', id, revision: state.revision });
+      el('memory-title').value = ''; el('memory-text').value = '';
+      message('memory-state', '已删除；历史聊天和已经创建的任务记录仍保留。');
+    }));
+  }
   el('skill-select').addEventListener('change', () => {
     const skill = state.skills.find(s => s.id === el('skill-select').value);
     el('skill-id').value = skill?.id || ''; el('skill-text').value = skill?.raw || '';
@@ -81,5 +87,5 @@ export function personalPanel(api) {
     message('skill-state', enabled ? `已启用。聊天可说“使用技能：${skill.id} 你的要求”；报告请在技能列表选择。` : '已禁用，不再用于新请求。');
   }));
   el('personal-refresh').addEventListener('click', () => refresh().catch(error => message('skill-state', error.message)));
-  return { refresh, reportSkillIds: () => [...el('report-skills').selectedOptions].map(o => o.value) };
+  return { refresh, reportSkillIds: () => skillsOnly?[]:[...el('report-skills').selectedOptions].map(o => o.value) };
 }

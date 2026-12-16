@@ -43,9 +43,48 @@ export function reviewArchiveCandidate(candidate,thread){
   try{return fs.realpathSync(thread.cwd)===fs.realpathSync(candidate.cwd);}catch{return false;}
 }
 
+// Direct ACP jobs have no Core conversation. Require an exact per-step
+// binding and the expected request-scoped working directory instead.
+export function planExternalSessions({artifactsDirectory,runDirectory,local,jobs}){
+  const run=fs.realpathSync(runDirectory);
+  if(!inside(fs.realpathSync(artifactsDirectory),run)||!inside(run,fs.realpathSync(local)))throw Error('Select an isolated test workspace inside this run');
+  const candidates=[],skipped=[];
+  for(const job of jobs){
+    const skip=reason=>skipped.push({taskId:job.id,reason});
+    if(job.kind!=='external'||job.schema!==1||!job.id?.startsWith('external-')||!uuid.test(job.id.slice(9))||
+      job.requestId!==job.rootId||!/^[a-f0-9]{64}$/.test(job.requestId)){skip('invalid_task');continue;}
+    if(!terminal.has(job.status)||job.runtimeStopped!==true||job.uncertain||job.quarantined||job.approval||job.attempt!==1||job.sendState!=='acknowledged'){skip('unsettled_task');continue;}
+    const steps=Array.isArray(job.memberSessions)?job.memberSessions:[], matches=steps.filter(step=>step.agent==='codex');
+    if(steps.length===1&&steps[0].agent==='harness'){skip('no_codex_session');continue;}
+    if(matches.length!==1||![0,1].includes(matches[0].index)||!uuid.test(matches[0].sessionId)||
+      steps.filter(s=>s.index===matches[0].index).length!==1){skip('missing_or_ambiguous_binding');continue;}
+    const step=matches[0],threadId=step.sessionId;
+    if(jobs.filter(j=>j.memberSessions?.some(m=>m.agent==='codex'&&m.sessionId===threadId)).length!==1){skip('shared_thread_requires_review');continue;}
+    try{
+      const root=fs.realpathSync(path.join(local,'agent-sessions',job.rootId));
+      const cwd=fs.realpathSync(path.join(root,'step-'+step.index));
+      if(!inside(fs.realpathSync(local),root)||!inside(root,cwd)||fs.realpathSync(job.cwd)!==root){skip('outside_test_run');continue;}
+      candidates.push({taskId:job.id,threadId,cwd,hostId:'local'});
+    }catch{skip('missing_workspace');}
+  }
+  return {schema:1,operation:'archive_only',candidates,skipped};
+}
+
 async function main(){
   const {values}=parseArgs({options:{workspace:{type:'string'},run:{type:'string'},task:{type:'string',multiple:true}}});
-  if(!values.workspace||!values.run||!values.task?.length||values.task.some(id=>!id.startsWith('team-')||!uuid.test(id.slice(5))))throw Error('Use --workspace <data directory> --run <artifacts run> --task <exact team UUID>');
+  if(values.workspace&&values.run&&values.task?.length&&values.task.every(id=>id.startsWith('external-')&&uuid.test(id.slice(9)))){
+    const local=path.join(path.resolve(values.workspace),'.local');
+    const artifactsDirectory=fileURLToPath(new URL('../artifacts',import.meta.url));
+    const runDirectory=fs.realpathSync(values.run);
+    if(!inside(fs.realpathSync(artifactsDirectory),runDirectory)||!inside(runDirectory,fs.realpathSync(local)))throw Error('Not a test run');
+    const jobs=values.task.map(id=>{
+      const file=fs.realpathSync(path.join(local,'agent-tasks',id+'.json'));
+      if(!inside(runDirectory,file))throw Error('Invalid task path');
+      const j=JSON.parse(fs.readFileSync(file,'utf8'));if(j.id!==id)throw Error('Task mismatch');return j;
+    });
+    process.stdout.write(JSON.stringify(planExternalSessions({artifactsDirectory,runDirectory,local,jobs}),null,2)+'\n');return;
+  }
+  if(!values.workspace||!values.run||!values.task?.length||values.task.some(id=>!id.startsWith('team-')||!uuid.test(id.slice(5))))throw Error('Use --workspace <data directory> --run <artifacts run> --task <exact team or external ID>');
   const local=path.join(path.resolve(values.workspace),'.local');
   const jobs=values.task.map(id=>JSON.parse(fs.readFileSync(path.join(local,'team-tasks',id+'.json'),'utf8')));
   const {DatabaseSync}=await import('node:sqlite');

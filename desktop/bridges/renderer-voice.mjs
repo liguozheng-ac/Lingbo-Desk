@@ -5,7 +5,7 @@ import { getSpeechBusContext, voiceGetTurns, voiceInterrupt } from '@lingbo/stag
 import { selectSpeechTargets, speechTurnKey } from './lingbo-speech-targets'
 
 /** Tracks playback and synthesis without saving spoken text. Stops keep turn ownership. */
-export function attachVoiceDiagnostics(pinia, report) {
+export function attachVoiceDiagnostics(pinia, report, canPlay) {
   const known = new Map()
   const handled = new Set()
   const events = []
@@ -72,6 +72,11 @@ export function attachVoiceDiagnostics(pinia, report) {
           mark('synthesis.started', turn, { segmentId: request.segmentId })
           try {
             const audio = await synthesize(request, signal)
+            signal.throwIfAborted()
+            if (canPlay && !await canPlay(turn, signal)) {
+              mark('synthesis.cancelled', turn, { segmentId: request.segmentId })
+              return null
+            }
             signal.throwIfAborted()
             mark('synthesis.finished', turn, { segmentId: request.segmentId, bytes: audio?.size || 0 })
             return audio

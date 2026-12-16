@@ -3,7 +3,24 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {planTestSessions,reviewArchiveCandidate} from '../../scripts/team-test-session-plan.mjs';
+import {planTestSessions,planExternalSessions,reviewArchiveCandidate} from '../../scripts/team-test-session-plan.mjs';
+
+test('direct ACP candidate requires an acknowledged task and exact Codex step within an isolated test run',t=>{
+  const {args,binding}=fixture(t),local=path.join(args.runDirectory,'workspace','.local');
+  const key='a'.repeat(64),cwd=path.join(local,'agent-sessions',key),dir=path.join(cwd,'step-1');
+  fs.mkdirSync(dir,{recursive:true});
+  const codex={agent:'codex',sessionId:binding.threadId,index:1};
+  const job={schema:1,id:'external-33333333-3333-4333-8333-333333333333',kind:'external',attempt:1,sendState:'acknowledged',
+    status:'finished',runtimeStopped:true,uncertain:false,cwd,rootId:key,requestId:key,memberSessions:[{agent:'harness',index:0},codex]};
+  const plan=(...jobs)=>planExternalSessions({...args,local,jobs});
+  const [candidate]=plan(job).candidates;
+  assert.equal(candidate.cwd,fs.realpathSync(dir));assert.equal(candidate.threadId,binding.threadId);
+  assert.equal(plan(job,{...job,id:'external-44444444-4444-4444-8444-444444444444'}).candidates.length,0);
+  for(const patch of [{runtimeStopped:false},{attempt:2},{sendState:'unknown'},{uncertain:true},{quarantined:true},
+      {cwd:args.runDirectory},{requestId:'bad'},{memberSessions:[{agent:'harness',index:0}]},{memberSessions:[codex,codex]}])
+    assert.equal(plan({...job,...patch}).candidates.length,0);
+  assert.throws(()=>planExternalSessions({...args,local:args.artifactsDirectory,jobs:[job]}));
+});
 
 function fixture(t){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'lingbo-session-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));

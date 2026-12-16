@@ -39,6 +39,12 @@ export type DisplayModel
   = | DisplayModelFile
     | DisplayModelURL
 
+// Keep both IDs resolvable for saved cards, but offer a single Hiyori in pickers.
+export function selectableDisplayModels(models: readonly DisplayModel[], selectedId?: string) {
+  const hiddenId = selectedId === 'preset-live2d-2' ? 'preset-live2d-1' : 'preset-live2d-2'
+  return models.filter(model => model.id !== hiddenId)
+}
+
 const presetLive2dProUrl = new URL('../assets/live2d/models/hiyori_pro_zh.zip', import.meta.url).href
 const presetLive2dFreeUrl = new URL('../assets/live2d/models/hiyori_free_zh.zip', import.meta.url).href
 const presetLive2dPreview = new URL('../assets/live2d/models/hiyori/preview.png', import.meta.url).href
@@ -78,9 +84,9 @@ const uploadTaskKind = 'upload-display-model'
 const UploadPayloadSchema = v.object({ modelId: v.string(), requestId: v.string() })
 
 const displayModelsPresets: DisplayModel[] = [
-  { id: 'preset-live2d-lingbo-original-b', format: DisplayModelFormat.Live2dZip, type: 'url', url: presetLingboOriginalUrl, name: 'Lingbo · 原创角色 B', previewImage: presetLingboOriginalPreview, importedAt: 1794394800000 },
-  { id: 'preset-live2d-1', format: DisplayModelFormat.Live2dZip, type: 'url', url: presetLive2dProUrl, name: 'Hiyori (Pro)', previewImage: presetLive2dPreview, importedAt: 1733113886840 },
-  { id: 'preset-live2d-2', format: DisplayModelFormat.Live2dZip, type: 'url', url: presetLive2dFreeUrl, name: 'Hiyori (Free)', previewImage: presetLive2dPreview, importedAt: 1733113886840 },
+  { id: 'preset-live2d-lingbo-original-b', format: DisplayModelFormat.Live2dZip, type: 'url', url: presetLingboOriginalUrl, name: 'Lingbo', previewImage: presetLingboOriginalPreview, importedAt: 1794394800000 },
+  { id: 'preset-live2d-1', format: DisplayModelFormat.Live2dZip, type: 'url', url: presetLive2dProUrl, name: 'Hiyori', previewImage: presetLive2dPreview, importedAt: 1733113886840 },
+  { id: 'preset-live2d-2', format: DisplayModelFormat.Live2dZip, type: 'url', url: presetLive2dFreeUrl, name: 'Hiyori', previewImage: presetLive2dPreview, importedAt: 1733113886840 },
   { id: 'preset-vrm-1', format: DisplayModelFormat.VRM, type: 'url', url: presetVrmAvatarAUrl, name: 'AvatarSample_A', previewImage: presetVrmAvatarAPreview, importedAt: 1733113886840 },
   { id: 'preset-vrm-2', format: DisplayModelFormat.VRM, type: 'url', url: presetVrmAvatarBUrl, name: 'AvatarSample_B', previewImage: presetVrmAvatarBPreview, importedAt: 1733113886840 },
 ]
@@ -220,11 +226,17 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     return undefined
   }
 
-  async function addDisplayModel(format: DisplayModelFormat, file: File) {
+  async function addDisplayModel(format: DisplayModelFormat, file: File, devicePreview?: string) {
     await until(displayModelsFromIndexedDBLoading).toBe(false)
     const newDisplayModel: DisplayModelFile = { id: `display-model-${nanoid()}`, format, type: 'file', file, name: file.name, importedAt: Date.now() }
 
-    newDisplayModel.previewImage = await generatePreview(format, file)
+    newDisplayModel.previewImage = devicePreview ?? await generatePreview(format, file)
+    if (devicePreview) {
+      // The desktop studio is device-only. Publish after IndexedDB commits.
+      await displayModelsRepo.save(newDisplayModel)
+      displayModels.value.unshift(newDisplayModel)
+      return newDisplayModel
+    }
 
     displayModels.value.unshift(newDisplayModel)
 

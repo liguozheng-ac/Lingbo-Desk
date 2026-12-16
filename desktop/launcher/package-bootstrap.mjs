@@ -61,9 +61,18 @@ else {
       env: { ...gatewayEnvironment(settings, workerEnvironment()), LINGBO_NATIVE_WORKSPACE: "1" }, shutdownMs: 25000,
     });
     const running = backend;
+    // Merge startup/hand-off bursts before opening a native window.
+    let nextCard;
+    const showAlert=message=>{
+      if(!quitting && backend===running && app.isReady())void alerts.show(message).catch(()=>log('workspace.alert_failed'));
+    };
     running.child.on('message', message=>{
       if (quitting || backend !== running || !app.isReady()) return;
-      if (message?.type==='lingbo.team.alert') void alerts.show(message).catch(()=>log('workspace.alert_failed'));
+      if (message?.type==='lingbo.card'||message?.type==='lingbo.team.alert') {
+        clearTimeout(nextCard);
+        if(message.group==='running')nextCard=setTimeout(()=>showAlert(message),300);
+        else showAlert(message);
+      }
       if (message?.type==='lingbo.team.reveal' && typeof message.file==='string' && path.isAbsolute(message.file)) {
         try { shell.showItemInFolder(message.file); } catch { log('workspace.reveal_failed'); }
       }

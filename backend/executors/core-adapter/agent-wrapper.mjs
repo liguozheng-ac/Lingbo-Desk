@@ -1,5 +1,6 @@
 import fs from 'node:fs';import path from 'node:path';import {createRequire} from 'node:module';import {spawn} from 'node:child_process';
 import {workerEnvironment} from '../../../runtime/worker-environment.mjs';
+import {resolveCodexPath} from '../codex-path.mjs';
 import {ServiceConfig} from '../../service-config.mjs';import {windowsCrypt} from '../../windows-secret-store.mjs';
 import {runtimeEnv,callRuntime,ownConversationInTeam} from './runtime-team.mjs';import {CompatTransport,bindLines} from './compat-transport.mjs';
 
@@ -13,7 +14,7 @@ try{
   const file=p=>{if(typeof p!=='string'||!path.isAbsolute(p)||!fs.statSync(p).isFile())throw Error('Executable unavailable');return p;};
   let command,args;
   if(mode==='codex'){
-    const executable=file(executors?.codex?.executable);
+    const executable=file(await resolveCodexPath(executors?.codex?.executable));
     command=process.execPath;args=[require.resolve('@agentclientprotocol/codex-acp')];
     Object.assign(env,{CODEX_PATH:executable,INITIAL_AGENT_MODE:'read-only',NO_BROWSER:'1',CODEX_CONFIG:JSON.stringify({'mcp_servers':{},'features.apps':false,'features.multi_agent':false,'developer_instructions':'Lingbo document task. Only the explicitly assigned workspace and supplied Team MCP are authorized. No other projects, websites, accounts or memory. File writes require exact approval. Report tool failures accurately; never fabricate completion.'})});
     if(executors.codex.proxy){const u=new URL(executors.codex.proxy);if(u.protocol!=='http:'||u.hostname!=='127.0.0.1'||!u.port||u.username||u.password||u.pathname!=='/'||u.search||u.hash)throw Error('Proxy');Object.assign(env,{HTTPS_PROXY:u.origin,HTTP_PROXY:u.origin});}

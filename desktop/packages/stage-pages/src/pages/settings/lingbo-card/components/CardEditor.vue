@@ -11,7 +11,7 @@ import { useSettingsSearchReveal } from '@lingbo/stage-ui/composables/use-settin
 import { DEFAULT_ARTISTRY_WIDGET_INSTRUCTION } from '@lingbo/stage-ui/constants/prompts/artistry-instruction'
 import { applyLingboCardEditorModules, getLingboCardEditorModuleSettings, safeParseLingboCardDraft } from '@lingbo/stage-ui/services/lingbo-card-editor'
 import { resolveModuleSelection } from '@lingbo/stage-ui/services/lingbo-card-modules'
-import { useDisplayModelsStore } from '@lingbo/stage-ui/stores/display-models'
+import { selectableDisplayModels, useDisplayModelsStore } from '@lingbo/stage-ui/stores/display-models'
 import { useConsciousnessStore } from '@lingbo/stage-ui/stores/modules/consciousness'
 import { useLingboCardStore } from '@lingbo/stage-ui/stores/modules/lingbo-card'
 import { useVisionStore } from '@lingbo/stage-ui/stores/modules/vision'
@@ -149,7 +149,7 @@ function withInheritGlobalSetting(options: ModuleSelectOption[], selected = '', 
 
 // Computed: available display model options
 const displayModelOptions = computed(() =>
-  withInheritGlobalSetting(displayModels.value.map(model => ({
+  withInheritGlobalSetting(selectableDisplayModels(displayModels.value, selectedDisplayModelId.value).map(model => ({
     value: model.id,
     label: model.name,
   })), selectedDisplayModelId.value, t('settings.pages.card.creation.no_model')),

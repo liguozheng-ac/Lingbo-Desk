@@ -416,11 +416,11 @@ export const useChatStore = defineStore('chat', () => {
    * Tells a conversation about finished background work. The main agent reads the notice and decides what to say, or stays quiet.
    * Only the owner's own conversation gets a notice, so background results never reach a scene.
    */
-  async function notifyConversation(sessionId: string, notice: { source: string, text: string }) {
+  async function notifyConversation(sessionId: string, notice: { source: string, text: string, messageId?: string }) {
     if (!isOwnerSession(sessionId))
       return
     try {
-      await executeSend({ sessionId, text: notice.text }, { notice: { source: notice.source } })
+      await executeSend({ sessionId, text: notice.text, messageId: notice.messageId }, { notice: { source: notice.source } })
     }
     catch (error) {
       console.warn('[chat] Failed to deliver a notice:', errorMessageFrom(error))

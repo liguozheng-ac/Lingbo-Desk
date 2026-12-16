@@ -9,7 +9,7 @@ import { workerEnvironment } from '../../runtime/worker-environment.mjs';
  * argv and environment come from trusted local adapter configuration, not LLM
  * tool arguments. No client filesystem or terminal capabilities are exposed.
  */
-export async function openAcpProcess({ command, args = [], env = workerEnvironment(), cwd, externalSessionId, signal = new AbortController().signal, onUpdate = () => {}, onPermission = async () => ({ cancelled: true }), diagnosticsDirectory, handshakeTimeoutMs = 15000, closeTimeoutMs = 2000, shutdownMs = 3000, killMs = 2000 } = {}) {
+export async function openAcpProcess({ command, model, args = [], env = workerEnvironment(), cwd, externalSessionId, signal = new AbortController().signal, onUpdate = () => {}, onPermission = async () => ({ cancelled: true }), diagnosticsDirectory, handshakeTimeoutMs = 15000, closeTimeoutMs = 2000, shutdownMs = 3000, killMs = 2000 } = {}) {
   if (!path.isAbsolute(command || '') || !path.isAbsolute(cwd || '') || !Array.isArray(args) || args.some(x => typeof x !== 'string') || /\.(?:cmd|bat|ps1)$/i.test(command)) throw new Error('ACP 运行时须为明确的可执行文件和参数，不能使用 Shell 命令');
   signal.throwIfAborted();
   const runtime = startProtocolProcess(command,args,{env,cwd,diagnosticsDirectory,shutdownMs,killMs});
@@ -70,8 +70,14 @@ export async function openAcpProcess({ command, args = [], env = workerEnvironme
       session=await withinTime(connection.agent.request(acp.methods.agent.session.new,{cwd,mcpServers:[]}),handshakeTimeoutMs);
       if(typeof session.sessionId!=='string'||!session.sessionId)throw new Error('ACP 未返回会话编号');sessionId=session.sessionId;
     }
+    const selector=session.configOptions?.find(o=>o.category==='model' && o.type==='select');
+    const models=(selector?.options||[]).flatMap(o=>o.options||[o]).map(o=>o.value).filter(x=>typeof x==='string'&& x.length<=180);
+    if(model && model!==selector?.currentValue){
+      if(!models.includes(model))throw Error('ACP model not advertised');
+      await withinTime(connection.agent.request(acp.methods.agent.session.setConfigOption,{sessionId,configId:selector.id,value:model}),handshakeTimeoutMs);
+    }
     signal.throwIfAborted();signal.addEventListener('abort',abort,{once:true});
-    return {sessionId,agentInfo,capabilities,pid:runtime.child.pid,
+    return {sessionId,agentInfo,capabilities,models,pid:runtime.child.pid,
       async prompt(text){
         if(closing||busy||signal.aborted||typeof text!=='string'||!text.trim())throw new Error('ACP 会话当前不能提交新要求');
         busy=true;

@@ -9,7 +9,7 @@ export function createWorkspaceWindow({ BrowserWindow, Menu, app, origin, versio
   return {
     async open(team) {
       if (isClosing()) return null;
-      const url = team ? teamLocation(origin,team) : origin + '/workspace';
+      const url = team?.hub ? origin+'/hub?'+new URLSearchParams({task:team.id}) : team ? teamLocation(origin,team) : origin + '/workspace';
       if (opening) {
         const opened = await opening;
         if (!team || isClosing()) return opened;
@@ -43,7 +43,8 @@ export function teamLocation(origin,{sessionId,id,alert}) {
 // A single non-activating toast. Its static markup never contains the user's
 // instruction, names of files or a URL with a session token.
 export function createTeamAlerts({BrowserWindow,screen,openTeam,isClosing}) {
-  let popup, timer;
+  let popup, timer, muted,active;
+  const escape=value=>String(value||'').slice(0,42).replace(/[<>&"']/g,'');
   function close(){
     clearTimeout(timer);
     const target=popup;
@@ -51,17 +52,29 @@ export function createTeamAlerts({BrowserWindow,screen,openTeam,isClosing}) {
     if (target && !target.isDestroyed()) target.destroy();
   }
   async function show(message){
-    const copy = new Map([
+    const card=message.type==='lingbo.card';
+    if(card&&muted===message.id&&message.group==='running')return;
+    if(card&&active===message.id&&message.group==='running'&&!message.phases?.length)return;
+    const stages=(message.phases||[]).slice(0,2).map(s=>{
+      const phase=s.phase==='returned'?'✓':message.group!=='running'?'–':s.phase==='waiting'?'○':'●';
+      return phase+' '+escape(s.label);
+    }).join(' → ');
+    const copy = card?[escape(message.label)+' · '+escape(message.status),stages||'进入任务中心查看进度和产物','查看任务']:new Map([
       ['accepted',['派发成功','团队已接收任务，可继续对话','查看进展']],
       ['review',['等待文件审批','写入前请核对目标路径和内容','立即审阅']],
       ['delivered',['交付已核验','可查看产物并复核报告内容','查看产物']],
     ]).get(message.alert);
     if(!copy || isClosing()) return;
-    teamLocation('',message);
+    if(!card)teamLocation('',message);
+    active=message.id;
     close();
-    const {workArea:w}=screen.getPrimaryDisplay();
+    const actor=BrowserWindow.getAllWindows?.().find(win=>{try{return win.isVisible()&&new URL(win.webContents.getURL()).searchParams.get('fullscreen-host')==='main-window';}catch{return false;}});
+    const bounds=actor?.getBounds();
+    const {workArea:w}=bounds?screen.getDisplayMatching(bounds):screen.getPrimaryDisplay();
+    const x=bounds?Math.max(w.x,Math.min(w.x+w.width-344,bounds.x-w.x>=354?bounds.x-354:bounds.x+bounds.width+10)):w.x+w.width-364;
+    const y=bounds?Math.max(w.y,Math.min(w.y+w.height-114,bounds.y+12)):w.y+22;
     const target = popup = new BrowserWindow({
-      title:'Lingbo · 团队通知', width:344,height:114,x:w.x+w.width-364,y:w.y+22,
+      title:'Lingbo · 任务通知', width:344,height:114,x,y,
       frame:false,show:false,resizable:false,movable:false,alwaysOnTop:true,
       skipTaskbar:true,focusable:false,backgroundColor:'#fffaff',
       webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,webviewTag:false}
@@ -71,19 +84,20 @@ export function createTeamAlerts({BrowserWindow,screen,openTeam,isClosing}) {
       e.preventDefault();
       if (popup!==target) return;
       close();
-      if (url==='https://lingbo.invalid/view' && !isClosing()) openTeam(message);
+      if(card)muted=message.id;
+      if (url==='https://lingbo.invalid/view' && !isClosing()) openTeam(card?{hub:true,id:message.id}:message);
     });
     target.webContents.on('will-redirect',e=>e.preventDefault());
     const html = `<!doctype html><meta charset=utf-8><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">
-    <style>*{box-sizing:border-box}body{margin:0;background:linear-gradient(110deg,#f3efff,white);font:13px 'Microsoft YaHei UI',sans-serif;color:#312447;border:1px solid #ddd3ff;padding:14px 18px;height:114px}
-    strong{font-size:16px}b{font-size:12px;color:#7150cb;margin-right:12px}p{color:#655e78;margin:7px 0}a{color:#6647c8;text-decoration:none;font-weight:600}a:first-child{float:right;font-size:16px}</style>
+    <style>*{box-sizing:border-box}body{margin:0;background:linear-gradient(110deg,#f3efff,white);font:13px 'Microsoft YaHei UI',sans-serif;color:#312447;border:1px solid #ddd3ff;padding:9px 18px;line-height:18px;height:114px}
+    strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}p{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin:6px 0}b{font-size:12px;color:#7150cb;margin-right:12px}p{color:#655e78;margin:7px 0}a{color:#6647c8;text-decoration:none;font-weight:600}a:first-child{float:right;font-size:16px}</style>
     <a href="https://lingbo.invalid/close" aria-label="关闭">×</a><b>Lingbo</b><strong>${copy[0]}</strong><p>${copy[1]}</p><a href="https://lingbo.invalid/view">${copy[2]} →</a>`;
     try {
       await target.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));
       if (target!==popup || target.isDestroyed()) return;
       if (isClosing()) return close();
       target.showInactive();
-      timer=setTimeout(close, message.alert==='review'?15000:8000);
+      timer=setTimeout(()=>{active=null;close()}, message.alert==='review'||message.group==='review'?15000:card&&message.group==='running'?30000:8000);
       timer.unref?.();
     } catch (error) { if (target===popup) { close(); throw error; } }
   }

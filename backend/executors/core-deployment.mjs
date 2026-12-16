@@ -1,5 +1,6 @@
 import fs from 'node:fs';import path from 'node:path';import crypto from 'node:crypto';import net from 'node:net';import {execFile} from 'node:child_process';
 import {windowsCrypt} from '../windows-secret-store.mjs';import {ServiceConfig} from '../service-config.mjs';import {AionCoreClient} from './aioncore-client.mjs';
+import {resolveCodexPath} from './codex-path.mjs';
 import {workerEnvironment} from '../../runtime/worker-environment.mjs';import {startWindowsJob} from '../../runtime/windows-job-process.mjs';import {withinTime} from '../../runtime/worker-process.mjs';
 const hash=file=>crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const objectId=v=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/.test(v);
@@ -17,7 +18,8 @@ export async function deployCore({resources,workspace,codex,harness,leaderModel=
   const manifest=JSON.parse(fs.readFileSync(path.join(bundle,'manifest.json'),'utf8'));
   const pin=JSON.parse(fs.readFileSync(new URL('../../resources/team-core-release.json',import.meta.url),'utf8'));
   if(manifest.format!==1||manifest.version!==pin.version||manifest.executableSha256!==pin.executableSha256||hash(executable)!==pin.executableSha256)throw Error('Core release mismatch');
-  regular(codex?.executable);regular(harness?.executable);regular(path.join(path.dirname(harness.executable),'resources/app.asar'));
+  codex={...codex,executable:await resolveCodexPath(codex?.executable)};
+  regular(codex.executable);regular(harness?.executable);regular(path.join(path.dirname(harness.executable),'resources/app.asar'));
   if(typeof leaderModel!=='string'||!leaderModel||leaderModel.length>200||typeof workerModel!=='string'||!workerModel||workerModel.length>200)throw Error('Invalid model selection');
   if(codex.proxy){const p=new URL(codex.proxy);if(p.protocol!=='http:'||p.hostname!=='127.0.0.1'||!p.port||p.username||p.password||p.pathname!=='/'||p.search||p.hash)throw Error('Invalid local proxy');}
   regular(path.join(service,'backend/executors/core-adapter/agent-wrapper.mjs'));

@@ -35,7 +35,7 @@ export function plainText(content) {
 export function personalInput(input) {
   const text = plainText(input).trim();
   if (/^(?:请)?(?:帮我)?记住(?:了吗|了没|什么|吗)[。！？?!]?$/.test(text)) return null;
-  if (!/^(?:(?:请)?(?:帮我)?记住|(?:查看|列出|看看)(?:我的)?(?:长期)?记忆|使用技能[：:])/.test(text)) return null;
+  if (!/^(?:(?:请)?(?:帮我)?记住|(?:查看|列出|看看)(?:我的)?(?:长期)?记忆|(?:请)?撤销(?:刚才|上次|上一条|这条)(?:保存的|的)?记忆[。!！]?$|使用技能[：:])/.test(text)) return null;
   if (text.length > 1000) throw new Error('明确记忆或技能指令最多 1000 字，长资料请使用报告入口');
   return text;
 }

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lingbo · Skills</title>
+<link rel="stylesheet" href="/workbench.css">
+<style>
+#skills{max-width:940px}#skills label{font-weight:600;margin:16px 0}#skills input,#skills select,#skills textarea{margin-top:6px;font-weight:400}
+#skills button{margin:0 6px 8px 0}#skill-enable{color:#157058}#skill-text{font:14px/1.6 Consolas,monospace;background:#fbfbfe}
+#skills small{display:block;margin-top:12px}#skill-state{color:#554494}#skills button#skill-import{background:var(--violet);color:white}
+@media(min-width:900px){#skills label{display:inline-block;width:48%;vertical-align:top}#skills label:nth-of-type(odd){margin-right:3%}#skills label:has(textarea){width:100%}#personal-refresh{display:block}}
+</style>
+</head>
+<body>
+<header><a class="brand" href="/workspace"><span class="logo">L·</span>Lingbo</a><!--lingbo-nav--></header>
+<main>
+<h1>Skills</h1>
+<p>管理 Lingbo 对话、报告和后台工作的技能。外部智能体使用各自客户端的技能。</p>
+<section class="panel" id="skills"><!--skill-fields--></section>
+</main>
+<script type="module" src="/skills.mjs"></script>
+</body>
+</html>

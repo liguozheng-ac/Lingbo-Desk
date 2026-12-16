@@ -8,13 +8,13 @@ import { Live2DFactory, Live2DModel } from 'pixi-live2d-display/cubism4'
 /**
  * Render a Live2D zip/file to an offscreen canvas and return a padded preview data URL.
  */
-export async function loadLive2DModelPreview(file: File) {
+export async function loadLive2DModelPreview(file: File, poses?: Record<string, string>) {
   Live2DModel.registerTicker(Ticker)
   extensions.add(TickerPlugin)
 
-  const previewWidth = 1440
-  const previewHeight = 2560
-  const previewResolution = 2
+  const previewWidth = poses ? 480 : 1440
+  const previewHeight = poses ? 600 : 2560
+  const previewResolution = poses ? 1 : 2
 
   const offscreenCanvas = document.createElement('canvas')
   offscreenCanvas.width = previewWidth * previewResolution
@@ -62,6 +62,43 @@ export async function loadLive2DModelPreview(file: File) {
   try {
     await Live2DFactory.setupLive2DModel(modelInstance, [new File([blob], file.name)], { autoInteract: false })
     app.stage.addChild(modelInstance)
+
+    if (poses) {
+      modelInstance.autoUpdate = false
+      modelInstance.anchor.set(0.5, 0.5)
+      modelInstance.position.set(previewWidth / 2, previewHeight / 2)
+      const scale = Math.min(previewWidth / modelInstance.width, previewHeight / modelInstance.height)
+      modelInstance.scale.set(scale)
+      const core = modelInstance.internalModel.coreModel
+      const count = core.getParameterCount()
+      const set = (id: string, value: number) => {
+        const index = core.getParameterIndex(id)
+        if (index < 0 || index >= count) return false
+        core.setParameterValueById(id, value)
+        return true
+      }
+      const capture = () => {
+        core.update()
+        app.renderer.render(app.stage)
+        return offscreenCanvas.toDataURL('image/webp', 0.92)
+      }
+      const left = set('ParamEyeLOpen', 1)
+      const right = set('ParamEyeROpen', 1)
+      const mouth = set('ParamMouthOpenY', 0)
+      poses.idle = capture()
+      if (mouth) {
+        set('ParamMouthOpenY', 1)
+        poses.mouth = capture()
+        set('ParamMouthOpenY', 0)
+      }
+      if (left && right) {
+        set('ParamEyeLOpen', 0)
+        set('ParamEyeROpen', 0)
+        poses.blink = capture()
+      }
+      cleanup()
+      return poses.idle
+    }
 
     modelInstance.x = 275
     modelInstance.y = 450

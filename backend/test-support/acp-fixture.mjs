@@ -10,7 +10,11 @@ for await (const line of rl){
     if(mode==='bad-stdout'){process.stdout.write('private non protocol output\n');continue;}
     if(mode==='hang-init')continue;
     reply(m.id,{protocolVersion:1,agentInfo:{name:'synthetic-fixture',version:'1'},agentCapabilities:{sessionCapabilities:{resume:{},close:{}}}});
-  }else if(m.method==='session/new')reply(m.id,{sessionId:'synthetic-session'});
+  }else if(m.method==='session/new')reply(m.id,{sessionId:'synthetic-session',...(mode==='models'?{
+    configOptions:[{type:'select',id:'engine',category:'model',name:'Model',currentValue:'standard',
+      options:[{value:'standard',name:'Standard'},{value:'small',name:'Small'}]}]
+  }:{})});
+  else if(m.method==='session/set_config_option' && m.params.configId==='engine' && m.params.value==='small')reply(m.id,{configOptions:[]});
   else if(m.method==='session/resume')send({id:m.id,error:{code:-32002,message:'Synthetic missing session'}});
   else if(m.method==='session/close'){
     if(mode==='hang-exit')continue;

@@ -8,5 +8,5 @@ export function teamTaskNotice(task){
   else if(task.status==='cancelled')text='团队任务已取消；此前已完成的文件操作不会自动撤销。';
   else if(['finished','interrupted','failed'].includes(task.status))text='团队任务尚未完成交付核验，请在团队任务台查看原因。';
   else return null;
-  return {key:`${task.id}:${task.version}:${task.status}:${task.approvalRevision||''}`,sessionId:task.sessionId,taskId:task.id,text,notice:{source:'lingbo-team-task',text:`${text} 任务编号 ${task.id}。这是后台状态通知，只简短告知，不执行新任务、工具或记忆写入。`}};
+  return {key:`${task.id}:${task.version}:${task.status}:${task.approvalRevision||''}`,sessionId:task.sessionId,taskId:task.id,text,notice:{source:'lingbo-team-task',text:`${text} 这是后台状态通知，只简短告知，不念编号，不执行新任务、工具或记忆写入。`}};
 }

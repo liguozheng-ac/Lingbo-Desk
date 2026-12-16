@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="package.json"><img alt="Source 0.4.3" src="https://img.shields.io/badge/source-0.4.3-7353bf?style=flat" /></a>
+  <a href="package.json"><img alt="Source 0.4.5" src="https://img.shields.io/badge/source-0.4.5-7353bf?style=flat" /></a>
   <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-3969a9?style=flat" />
   <img alt="Voice in Chinese, Japanese and English" src="https://img.shields.io/badge/voice-ZH_%2F_JA_%2F_EN-8065b4?style=flat" />
   <a href="#作者与许可"><img alt="Original code under MIT" src="https://img.shields.io/badge/original_code-MIT-287868?style=flat" /></a>
@@ -41,12 +41,12 @@
 
 [查看实际生成的报告](docs/examples/comparison.md) · [打开示例目录](docs/examples/quotes) · [了解工作台如何跟踪任务](docs/agent-control-center.md)
 
-**版本范围**　公开源码 0.4.3 的[团队对话工具](backend/team-schema.mjs)支持新建 Markdown、文本和 CSV 文件。该版本处理 Office 文档请走普通工作任务。视频中的团队 Word 导出和角色中心属于后续开发版预览。
+**0.4.5 源码**　视频里的角色中心和团队 Word 导出已包含在源码中。明确指定同名的 `comparison.md` 与 `comparison.docx`，审阅并批准后，团队写入 Markdown，Lingbo 在本机生成并重新打开 Word 文件。只需 Word 时，请使用普通工作任务。[版本记录](CHANGELOG.md) · [交付核验](docs/team-office-p0-validation.md)
 
 <details>
 <summary>两部视频分别展示了什么</summary>
 
-宣传片包含场景演绎与任务回放。实机演示使用后续开发版和虚构资料，记录了一次真实团队任务。工作台通过文字派单，合成语音问题经过实际语音接口，测试脚本核对申请后点击批准。部分等待过程经过剪辑。这次演示没有测量真人麦克风延迟或任务成功率。
+宣传片包含场景演绎与任务回放。实机演示使用 0.4.5 本地构建和虚构资料，记录了一次真实团队任务。工作台通过文字派单，合成语音问题经过实际语音接口，测试脚本核对申请后点击批准。部分等待过程经过剪辑。这次演示没有测量真人麦克风延迟或任务成功率。
 
 | 时间 | 画面内容 |
 | --- | --- |
@@ -63,6 +63,8 @@
 - **边聊边工作**　支持中文、日语、英语。打断播报时，后台任务可以继续执行。Live2D 角色根据音量变化同步嘴型。
 - **控制文档任务**　授权指定目录后发起工作。可在检查点暂停、修改要求或取消。中断后，先核对已经发生的操作，再决定是否恢复。
 - **交给团队处理**　接入可选运行时后，Codex 负责协调，DeepSeek Harness 执行分配的工作。在同一工作台查看派发记录、审阅写入申请、获取已核验的文件。
+- **指定智能体**　在[智能体中心](docs/agent-center.md)启用已连接的客户端，单独派发文字任务或由两名成员依次起草、复核。文件写入仍走独立的文件团队审批流程。
+- **管理角色和任务**　在[角色中心](docs/product-0.4.5.md)预览和导入可信的 Live2D 模型，在任务中心查看进度、审批入口和交付文件。
 - **配置个人助手**　可选 DeepSeek 云端接口或本机 Ollama 模型。支持导入和启停 Skills、管理技能版本，以及明确指定需要记住的内容。语音服务单独配置。
 
 ## 快速开始
@@ -108,19 +110,22 @@ pnpm run dev:desktop
 
 团队需要 AionCore，并要求分别安装和登录 Codex 与 DeepSeek Harness。参阅[运行时部署](docs/team-runtime-deployment.md)与[运行时管理](docs/core-runtime-management.md)。使用只存放本次输入文件的独立目录，声明尚未被占用的输出文件名，在团队面板审阅写入申请。
 
+文字派单单独使用 ACP。Claude Code、Gemini CLI、GitHub Copilot CLI 和 Qoder CLI 提供接入预设，本次没有验证这四个客户端的真实账号。双人复核会将需求和初稿传给第二个服务，请先确认资料可以共享。
+
 </details>
 
 ## 技术架构
 
 ![Lingbo 桌面端、本机网关、模型与语音服务、工作进程和可选团队](docs/media/runtime.zh-CN.svg)
 
-桌面端负责收音、播放和打断。本机网关分发请求并维护任务状态。普通任务由独立工作进程执行工具调用循环，团队任务通过 AionCore 与 Agent Client Protocol（ACP）适配器协作。
+桌面端负责收音、播放和打断。本机网关分发请求并维护任务状态。普通任务由独立工作进程执行工具调用循环，文件团队通过 AionCore 与 Agent Client Protocol（ACP）适配器协作。
 
 | 调用路径 | 源码入口 |
 | --- | --- |
 | 从语音到任务 | [语音桥接](desktop/bridges/renderer-voice.mjs) → [网关](backend/server.mjs) → [任务路由](backend/task-routing.mjs) |
 | 普通任务 | [任务服务](backend/work-service.mjs) → [工作进程](backend/work-worker.mjs) → [工具执行](backend/work-tools.mjs) → [完成检查](backend/work-finalize.mjs) |
 | 团队任务 | [团队服务](backend/executors/team-task-service.mjs) · [运行时客户端](backend/executors/aioncore-client.mjs) · [审批](backend/executors/core-approvals.mjs) · [文件核验](backend/executors/team-artifacts.mjs) |
+| 文字派单 | [适配器目录](backend/executors/agent-catalog.mjs) · [智能体中心](backend/executors/agent-center.mjs) · [顺序交接](backend/executors/agent-chain.mjs) |
 | 个人配置 | [模型路由](backend/model-router.mjs) · [技能](backend/personal-skills.mjs) · [记忆](backend/personal-store.mjs) |
 
 **“已核验”代表什么**　团队交付时，Lingbo 会检查原件哈希、产物是否非空，以及写入和读取记录。文件里的业务判断仍需要用户复核。工作进程和技能脚本可以使用当前 Windows 用户的权限，请限制授权目录并只运行可信脚本。

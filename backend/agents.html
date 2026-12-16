@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lingbo · 智能体中心</title>
+<link rel="stylesheet" href="/workbench.css">
+</head>
+<body>
+<header><a class="brand" href="/workspace"><span class="logo">L·</span>Lingbo</a><!--lingbo-nav--></header>
+<main>
+<div class="spread"><div><h1>智能体中心</h1><p>连接本机 Agent，指定谁来处理任务、谁来复核。</p></div>
+<div class="actions"><button id="refresh">重新检测</button><button class="primary" id="add">＋ 添加智能体</button></div></div>
+<div id="message" role="status" hidden></div>
+<div class="hero">
+<div><h2>文件协作团队</h2><p>沿用现有审批与交付流程</p><span id="core" class="pill">正在检查</span></div>
+<div class="route">
+<div class="flow"><b class="round">L·</b><div>Lingbo<span>语音派单</span></div></div><b class="arrow">──→</b>
+<div class="flow"><b class="round"><img alt="" src="/agent-icons/codex.svg"></b><div>Codex<span>任务协调</span></div></div><b class="arrow">──→</b>
+<div class="flow"><b class="round"><img alt="" src="/agent-icons/harness.svg"></b><div>Harness<span>文件执行</span></div></div>
+</div><a href="/teams">查看团队任务 →</a>
+</div>
+<section>
+<div class="spread"><h2>文本智能体　<small id="counts"></small></h2><small>独立连接 · 仅传任务文字 · 不授予文件权限</small></div>
+<div id="list" class="grid"></div>
+</section>
+<section class="split">
+<div class="panel"><div class="spread"><h2>我的小组</h2><button id="team" class="quiet">＋ 创建小组</button></div><p>第一位提交初稿，第二位复核并给出最终答复。</p><div id="groups"></div></div>
+<form id="send" class="panel"><h2>指定派单</h2><p>仅使用已测试并启用的智能体。任务内容可能发送至外部模型。</p>
+<label for="target">交给谁</label><select id="target" required></select><div id="dispatch-path"></div>
+<label for="task">任务要求</label><textarea id="task" maxlength="4000" required placeholder="例如，检查这段产品介绍中的逻辑漏洞，并给出三条修改建议。"></textarea>
+<div class="spread"><small id="example"></small><button class="primary" id="submit" disabled>发送任务 →</button></div>
+</form>
+</section>
+<section class="panel"><div class="spread"><h2>执行记录</h2><small id="owner"></small></div>
+<p>语音可说“查询智能体任务”。返回文字仍需人工复核。</p><div id="jobs" aria-live="polite"></div></section>
+</main>
+<dialog id="dialog"><div class="spread"><h2 id="title"></h2><button id="close" aria-label="关闭">×</button></div>
+<form id="editor"><div id="fields"></div><div id="problem" role="alert" hidden></div><div class="actions" id="buttons"></div></form></dialog>
+<script type="module" src="/agents.mjs"></script>
+</body></html>

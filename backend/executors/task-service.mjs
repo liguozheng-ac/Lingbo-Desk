@@ -31,6 +31,7 @@ export class ExternalTaskService {
         const job = JSON.parse(fs.readFileSync(file, 'utf8'));
         if (job.schema !== 1 || job.kind !== 'external' || entry.name !== job.id + '.json' || !ownerValid(job.sessionId) || !ownerValid(job.requestId) || typeof job.rootId !== 'string' || typeof job.executor !== 'string' || typeof job.cwd !== 'string' || !path.isAbsolute(job.cwd) || typeof job.request !== 'string' || job.request.length > 8000 || typeof job.fingerprint !== 'string' || !validStatuses.has(job.status) || !['not_sent','unknown','acknowledged'].includes(job.sendState) || !Array.isArray(job.events) || job.events.length > 100 || !Number.isInteger(job.version)) throw new Error('invalid');
         normalizeAcceptance(job.acceptance);
+        if(job.stages && (!Array.isArray(job.stages)||job.stages.length>2||job.stages.some(s=>!s||typeof s.id!=='string'||typeof s.label!=='string'||!['waiting','connecting','running','returned'].includes(s.phase))))delete job.stages;
         job.approval = null;
         if (job.runtimeStopped === false || job.quarantined) {
           job.quarantined = true; job.status = 'interrupted'; job.uncertain = true;
@@ -66,14 +67,14 @@ export class ExternalTaskService {
     if (!ownerValid(sessionId) || !ownerValid(requestId) || typeof request !== 'string' || !request.trim() || request.length > 8000 || typeof rootId !== 'string') throw new Error('外部任务参数无效');
     acceptance = normalizeAcceptance(acceptance);
     if (acceptance.some(item => item.allowRename)) throw new Error('外部执行器尚不支持基于导出回执的自动另存验收');
-    this.registry.get(executor);
+    const adapter=this.registry.get(executor);
     const fingerprint = digest({ executor, rootId, request: request.trim(), acceptance });
     const old = [...this.jobs.values()].find(j => j.sessionId === sessionId && j.requestId === requestId);
     if (old) { if (old.fingerprint !== fingerprint) throw new Error('同一请求编号不能提交不同要求'); return this.snapshot(old); }
     if ([...this.jobs.values()].filter(j => !externalTerminal.has(j.status)).length >= 10) throw new Error('外部任务队列已满');
     const cwd = this.authorizeWorkspace(rootId, sessionId);
     if (typeof cwd !== 'string' || !path.isAbsolute(cwd) || !fs.statSync(realTarget(cwd)).isDirectory()) throw new Error('请选择已授权的本机具体目录');
-    const job = { schema: 1, kind: 'external', id: 'external-' + crypto.randomUUID(), sessionId, requestId, fingerprint, executor, rootId, cwd: realTarget(cwd), request: request.trim(), acceptance: structuredClone(acceptance), status: 'queued', version: 1, attempt: 0, sendState: 'not_sent', runtimeStopped: true, quarantined: false, externalSessionId: null, events: [], result: '', resultTruncated: false, approval: null, uncertain: false, createdAt: now(), updatedAt: now() };
+    const job = { schema: 1, kind: 'external', id: 'external-' + crypto.randomUUID(), sessionId, requestId, fingerprint, executor, targetLabel: adapter.label, stages: adapter.capabilities.stages?.map(({id,label})=>({id,label,phase:'waiting'})), rootId, cwd: realTarget(cwd), request: request.trim(), acceptance: structuredClone(acceptance), status: 'queued', version: 1, attempt: 0, sendState: 'not_sent', runtimeStopped: true, quarantined: false, externalSessionId: null, events: [], result: '', resultTruncated: false, approval: null, uncertain: false, createdAt: now(), updatedAt: now() };
     this.jobs.set(job.id, job);
     try { this.publish(job); } catch (error) { this.jobs.delete(job.id); throw error; }
     this.schedule(0); return this.snapshot(job);
@@ -103,7 +104,17 @@ export class ExternalTaskService {
   }
   onUpdate(job, runtime, event) {
     if (!runtime.acceptUpdates || event.sessionId !== job.externalSessionId || runtime.controller.signal.aborted) return;
+    if (event.type === 'member-session') {
+      if(!Number.isInteger(event.index)||event.index<0||event.index>1||!ownerValid(event.remoteId)||!ownerValid(event.member)) return;
+      job.memberSessions ??= [];
+      if(job.memberSessions.some(step=>step.index===event.index))return;
+      job.memberSessions.push({index:event.index,agent:event.member,sessionId:event.remoteId});
+      this.write(job);
+      return;
+    }
     if (event.type === 'tool' && typeof event.id === 'string' && event.id.length > 0 && event.id.length <= 300) {
+      const step=Number.isInteger(event.stage)&&job.stages?.[event.stage];
+      if(step && step.id===event.id && ['connecting','running','returned'].includes(event.phase))step.phase=event.phase;
       if (runtime.tools.size >= 100 && !runtime.tools.has(event.id)) runtime.tools.delete(runtime.tools.keys().next().value);
       const tool = { ...runtime.tools.get(event.id), ...event };
       if (typeof tool.title === 'string' && tool.title.length > 1000) tool.title = null;

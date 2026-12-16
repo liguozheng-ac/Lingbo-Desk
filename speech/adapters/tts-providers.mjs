@@ -191,6 +191,20 @@ function decodeDoubaoStream(webStream, context = {}) {
   return transform
 }
 
+// Vivi can misread 明日 in this opening phrase. Keep other readings, quoted
+// text and displayed messages intact by changing only the synthesis payload.
+function doubaoSpokenText(text, speaker, language) {
+  // Spell out amount suffixes only in speech. Do not change the document,
+  // product identifiers, exchange-rate pairs or bare currency codes.
+  const units = { zh: { CNY:'元人民币', JPY:'日元' }, ja: { CNY:'人民元', JPY:'円' } }[language?.split('-')[0]]
+  if (units) {
+    text = text.replace(/(?<![\w.,-])(\d+(?:,\d{3})*(?:\.\d+)?)\s*(CNY|JPY)(?![\w/\\-]|\.\w)/gu,
+      (_, amount, code) => amount + units[code])
+  }
+  if (speaker !== 'zh_female_vv_uranus_bigtts' || !/^ja(?:-|$)/.test(language)) return text
+  return text.replace(/^(\s*)明日(?=の会議(?:[はがをにでとのも、。！？?!]|\s|$))/u, '$1あした')
+}
+
 async function streamDoubao({
   text,
   voiceId = DEFAULT_DOUBAO_VOICE_ID,
@@ -210,7 +224,7 @@ async function streamDoubao({
   }
   headers['X-Api-Key'] = apiKey
   const reqParams = {
-    text,
+    text: doubaoSpokenText(text, speaker, language),
     speaker,
     audio_params: { format: 'mp3', sample_rate: 24000 },
     additions: JSON.stringify({ explicit_language: language?.startsWith('ja') ? 'ja' : language?.startsWith('en') ? 'en' : 'zh-cn' }),

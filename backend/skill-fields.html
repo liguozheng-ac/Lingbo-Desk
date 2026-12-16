@@ -1,0 +1,7 @@
+<button id="personal-refresh">刷新技能</button>
+<label>选择技能 <select id="skill-select"><option value="">新增技能</option></select></label><label>技能编号 <input id="skill-id" maxlength="60" placeholder="如 concise-report，仅小写字母、数字和连字符"></label>
+<label>读取 SKILL.md <input id="skill-file" type="file" accept=".md,text/markdown,text/plain"></label>
+<label>读取完整技能文件夹（文字资源）<input id="skill-bundle" type="file" webkitdirectory multiple></label>
+<label>技能内容 <textarea id="skill-text" rows="8" placeholder="---&#10;name: 简洁报告&#10;description: 简洁、有来源的报告&#10;scope: report&#10;---&#10;先给结论，再列依据和待核实事项。"></textarea></label>
+<button id="skill-import">保存／更新</button><button id="skill-enable">启用</button><button id="skill-disable">禁用</button><p id="skill-state" role="status"></p>
+<small>SKILL.md 最多 16 KB；scope 可为 chat、report、work、both，省略时默认 both。每次最多选 3 个。支持 scripts、references、assets 下最多 20 个文字资源，每个 64 KB。脚本每次运行须审阅确认；更新后技能自动禁用。聊天使用“使用技能：编号 你的要求”；工作技能在“后台工作”选择，或明确告诉 Lingbo 技能编号。</small>

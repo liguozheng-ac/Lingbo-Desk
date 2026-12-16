@@ -2,8 +2,9 @@ import test from 'node:test';import assert from 'node:assert/strict';import fs f
 import {startTeamCoreFixture} from '../test-support/team-core-fixture.mjs';import {windowsCrypt} from '../windows-secret-store.mjs';import {startManagedProcess} from '../../runtime/worker-process.mjs';import {workerEnvironment} from '../../runtime/worker-environment.mjs';import {teamSchemas} from '../team-schema.mjs';
 async function wait(read,match){for(let i=0;i<200;i++){const value=await read();if(match(value))return value;await new Promise(r=>setTimeout(r,60));}throw Error('Team chat fixture timeout');}
 test('voice text boundary binds team tasks to the character session, keeps approvals manual and delivers scoped status events',{skip:process.platform!=='win32',timeout:40000},async t=>{
- const root=fs.mkdtempSync(path.join(os.tmpdir(),'lingbo-team-chat-')),workspace=path.join(root,'gateway'),local=path.join(workspace,'.local'),cwd=path.join(root,'files');fs.mkdirSync(local,{recursive:true});fs.mkdirSync(cwd);fs.writeFileSync(path.join(cwd,'quote.txt'),'SYNTHETIC_SOURCE');
- const core=await startTeamCoreFixture();fs.writeFileSync(path.join(local,'core-connection.dpapi'),await windowsCrypt('protect',Buffer.from(JSON.stringify({version:1,origin:core.origin,username:'admin',password:'synthetic-test-password',recipe:{leaderId:'leader',workerId:'worker',leaderModel:'fixture',workerModel:'fixture'}}))));
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'lingbo-team-chat-')),workspace=path.join(root,'gateway'),local=path.join(workspace,'.local'),cwd=path.join(root,'files');fs.mkdirSync(local,{recursive:true});fs.mkdirSync(cwd);fs.writeFileSync(path.join(cwd,'quote.txt'),'单价 12 CNY 数量 100 件 运费 30 CNY 含税 交期 7 天\nPRIVATE_RAW_DO_NOT_ECHO');
+ fs.writeFileSync(path.join(cwd,'quote-b.txt'),'単価 240 円 数量 100 個 送料 500 円 税別 納期 12 日');
+ const core=await startTeamCoreFixture({readQuotes:true});fs.writeFileSync(path.join(local,'core-connection.dpapi'),await windowsCrypt('protect',Buffer.from(JSON.stringify({version:1,origin:core.origin,username:'admin',password:'synthetic-test-password',recipe:{leaderId:'leader',workerId:'worker',leaderModel:'fixture',workerModel:'fixture'}}))));
  const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));const origin='http://127.0.0.1:'+port;
  const python=path.join(process.env.LOCALAPPDATA,'Programs/LingboDesk/resources/python/python.exe');const gateway=startManagedProcess(process.execPath,[fileURLToPath(new URL('../test-support/work-context-gateway.mjs',import.meta.url))],{cwd:root,diagnosticsDirectory:path.join(root,'logs'),shutdownMs:5000,env:{...workerEnvironment(),VOICE_AGENT_WORKSPACE:workspace,LINGBO_GATEWAY_PORT:String(port),VOICE_PYTHON:python,DEEPSEEK_API_KEY:'synthetic-context-fixture-only'}});
  const streams=[];t.after(async()=>{for(const a of streams)a.abort();await gateway.stop().catch(()=>{});await core.close();await fs.promises.rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:100});});
@@ -25,17 +26,51 @@ test('voice text boundary binds team tasks to the character session, keeps appro
  const memoryNotice=await chat('请记住：这不是用户记忆指令','role-owner',{'X-Lingbo-Notice':'1'});assert.equal(memoryNotice.status,200);assert.equal((await api('/status')).value.memoryCount,0);
  const context=await api('/teams/chat-context',{});assert.equal(context.value.directories[0].rootId,rootId);
  assert.notEqual((await api('/teams/chat-submit',{rootId,request:'Create office',outputs:['bad.docx']})).status,200);
- const input={rootId,request:'Create report from actual synthetic source',outputs:['report.md']};const created=await api('/teams/chat-submit',input);assert.equal(created.status,200);assert.match(created.value.content,/尚未完成/);const id=created.value.task.id;
- assert.equal((await api('/teams/chat-submit',input)).value.task.id,id);assert.notEqual((await api('/teams/chat-submit',{...input,request:'Different requirements'})).status,200);
+ const request='请团队核对 files 目录两份报价，生成 report.md 和 report.docx，只列原币';
+ const input={rootId,request,outputs:['report.md','report.docx']};
+ const submit=(body,turn=request)=>api('/teams/chat-submit',body,'role-owner',{'X-Lingbo-Turn-Input':encodeURIComponent(turn)});
+ assert.notEqual((await submit(input,'请团队核对 files 目录两份报价，生成 report.md')).status,200);
+ assert.notEqual((await submit(input,'请团队核对 files 目录两份报价，生成 my-report.md 和 my-report.docx')).status,200);
+ assert.notEqual((await submit(input,'请团队核对其他目录，生成 report.md 和 report.docx')).status,200);
+ const created=await submit(input);assert.equal(created.status,200);assert.match(created.value.content,/尚未完成/);const id=created.value.task.id;
+ assert.equal((await submit(input)).value.task.id,id);assert.notEqual((await submit({...input,request:'Different requirements'})).status,200);
  status=await wait(()=>api('/teams/status'),r=>r.value.jobs[0]?.status==='awaiting_approval');const job=status.value.jobs[0];assert.equal(core.calls.filter(c=>c.route==='/api/teams'&&c.method==='POST').length,1);
  await wait(async()=>ownEvents,events=>events.some(e=>e.type==='team.snapshot'&&e.data.pendingApprovals===1));assert.equal(otherEvents.some(e=>e.type==='team.snapshot'),false);assert.equal(JSON.stringify(ownEvents).includes('SYNTHETIC FIXTURE REPORT'),false);
+ assert.match(job.approvals[0].title,/report\.md.*report\.docx/);
+ const ask=async text=>(await chat('desktop wrapper','role-owner',{'X-Lingbo-Turn-Input':encodeURIComponent(text)})).value.choices[0].message.content;
+ const quote=await ask('この見積書では、送料と消費税はどのように扱われていますか？');
+ assert.match(quote,/送料 30 CNY.*税込み/);assert.match(quote,/送料 500 JPY.*税別/);
+ assert.doesNotMatch(quote,/PRIVATE_RAW|quote\.txt/);
+ assert.match(await ask('How’s the comparison report coming along?'),/read 2 of 2.*waiting for file approval/);
+ const streamed=await fetch(origin+'/v1/chat/completions',{method:'POST',headers:{
+   Authorization:'Bearer '+token,'X-Lingbo-Session':'role-owner','Content-Type':'application/json',
+   'X-Lingbo-Turn-Input':encodeURIComponent('日本語の見積書の納期は何日ですか？')
+ },body:JSON.stringify({messages:[{role:'user',content:'desktop wrapper'}],stream:true})});
+ assert.match(streamed.headers.get('content-type'),/event-stream/);
+ const frames=await streamed.text();
+ assert.match(frames,/納期 12日/);
+ assert.doesNotMatch(frames,/7日|tool_calls|PRIVATE_RAW/);
+ assert.match(frames,/data: \[DONE\]/);
+ assert.match(await ask('还差什么？'),/等待具体文件审批/);
+ assert.equal((await api('/teams/status')).value.jobs.length,1);
+ assert.doesNotMatch((await chat('送料はいくらですか？','other')).value.choices[0].message.content,/500 JPY|30 CNY/);
+ assert.doesNotMatch((await chat('送料はいくらですか？','role-owner',{'X-Lingbo-Notice':'1'})).value.choices[0].message.content,/500 JPY|30 CNY/);
+ const firstApproval=ownEvents.find(e=>e.type==='team.snapshot'&&e.data.pendingApprovals===1).data;
+ const ref={'X-Lingbo-Notice':'approval:'+id+':'+firstApproval.approvalRevision};
+ const current=async(owner='role-owner')=>(await api('/notice/current',undefined,owner,ref)).value.current;
+ const spoken=async(owner='role-owner')=>(await chat('取消团队任务',owner,ref)).value.choices[0].message.content;
+ assert.equal(await current(),true);assert.equal(await current('other'),false);
+ assert.equal(await spoken(),'请到团队任务台确认文件操作。');assert.equal(await spoken('other'),'');
  const progress=await chat('团队任务进度');assert.match(progress.value.choices[0].message.content,/等待具体文件审批/);assert.equal((await api('/teams/status')).value.activeSessionId,'role-owner');
  assert.deepEqual((await api('/teams/chat-context',undefined,'other')).value.jobs,[]);assert.notEqual((await api('/teams/chat-control',{action:'progress',taskId:id},'other')).status,200);
  const cancelOther=await chat('取消团队任务','other');assert.match(cancelOther.value.choices[0].message.content,/没有可取消/);
  assert.notEqual((await api('/teams/chat-control',{action:'approve',taskId:id,approved:true})).status,200);await chat('好的');assert.equal(core.calls.filter(c=>c.route.endsWith('/confirm')).length,0);assert.equal(fs.existsSync(path.join(cwd,'report.md')),false);
  const summary=await api('/teams/chat-control',{action:'progress',taskId:id});assert.equal(JSON.stringify(summary).includes('SYNTHETIC FIXTURE REPORT'),false);
  assert.equal((await api('/teams/approve',{taskId:id,approvalId:job.approvals[0].id,version:job.version,approved:true})).status,200);
+ assert.equal(await current(),false);assert.equal(await spoken(),'');
  await wait(()=>api('/teams/status'),r=>r.value.jobs[0]?.status==='completed');await wait(async()=>ownEvents,events=>events.some(e=>e.type==='team.snapshot'&&e.data.status==='completed'&&e.data.deliveryVerified));assert.equal(otherEvents.some(e=>e.type==='team.snapshot'),false);assert.match((await chat('团队任务进度')).value.choices[0].message.content,/声明文件已核验/);
+ assert.match(await ask("What's the status of the report?"),/passed verification/);
+ assert.ok(fs.readFileSync(path.join(cwd,'report.docx')).includes(Buffer.from('word/document.xml')));
  const next=await api('/teams/chat-submit',{...input,outputs:['cancelled.md']},'role-owner',{'X-Request-ID':'turn-2:submit'});await wait(()=>api('/teams/status'),r=>r.value.jobs.find(j=>j.id===next.value.task.id)?.status==='awaiting_approval');
  const cancellation=await chat('取消团队任务');assert.match(cancellation.value.choices[0].message.content,/停止结果仍需核对/);assert.equal(fs.existsSync(path.join(cwd,'cancelled.md')),false);
  const pending=(await api('/teams/status')).value.jobs.find(j=>j.id===next.value.task.id);assert.equal(pending.status,'interrupted');assert.equal(pending.approvals.length,0);await api('/teams/control',{action:'confirm_stopped',taskId:pending.id,version:pending.version,reviewed:true});

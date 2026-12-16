@@ -45,7 +45,7 @@ def extract(source):
     raise ValueError('仅支持 md、txt、docx 和文字型 PDF')
 
 
-def export(source, output, manifest=None, audit=None):
+def export(source, output, manifest=None, audit=None, verify=False):
     from docx import Document
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
@@ -218,6 +218,13 @@ def export(source, output, manifest=None, audit=None):
     document.core_properties.title = '资料整理报告'
     document.core_properties.comments = ''
     document.save(output)
+    if verify:
+        # Reopen the actual package, including table cells, before releasing it.
+        def body_text(doc):
+            return [node.text for node in doc.element.body.xpath('.//w:t')]
+        rendered = body_text(document)
+        if not any((part or '').strip() for part in rendered) or body_text(Document(output)) != rendered:
+            raise ValueError('Word 正文回读不一致或为空')
 
 
 if __name__ == '__main__':
@@ -236,7 +243,8 @@ if __name__ == '__main__':
                 raise ValueError('读取范围无效')
             value = {'text': text[offset:offset + limit], 'offset': offset, 'totalCharacters': len(text), 'truncated': offset > 0 or offset + limit < len(text)}
         Path(output).write_text(json.dumps(value, ensure_ascii=False), encoding='utf-8')
-    elif operation == 'export':
-        export(Path(source), Path(output), sys.argv[4] if len(sys.argv) > 4 else None, sys.argv[5] if len(sys.argv) > 5 else None)
+    elif operation in ('export', 'export-checked'):
+        export(Path(source), Path(output), sys.argv[4] if len(sys.argv) > 4 else None,
+               sys.argv[5] if len(sys.argv) > 5 else None, verify=operation == 'export-checked')
     else:
         raise ValueError('未知文档操作')

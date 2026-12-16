@@ -70,6 +70,18 @@ test('a team notification replaces the previous one without stealing focus and r
     windows[2].click('https://example.com/');
     assert.equal(windows[2].destroyed,true);
     assert.equal(opened.length,1);
+    const card={type:'lingbo.card',id:'agent-123',group:'running',label:'QA',status:'执行中',
+      phases:[{label:'A',phase:'returned'},{label:'B',phase:'waiting'}],request:'sensitive'};
+    await alerts.show(card);
+    assert.ok(windows[3].shown);
+    assert.match(windows[3].url,/✓ A → ○ B/);
+    assert.doesNotMatch(windows[3].url,/sensitive|agent-123/);
+    windows[3].click('https://lingbo.invalid/view');
+    assert.deepEqual(opened.at(-1),{hub:true,id:card.id});
+    await alerts.show(card);
+    assert.equal(windows.length,4);
+    await alerts.show({...card,group:'done',status:'已返回'});
+    assert.equal(windows.length,5);
   } finally { alerts.close(); }
 });
 

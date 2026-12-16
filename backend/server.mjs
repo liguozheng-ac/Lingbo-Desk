@@ -24,7 +24,10 @@ import { WorkTools } from './work-tools.mjs';
 import { WorkBrowser } from './work-browser.mjs';
 import { WorkService } from './work-service.mjs';
 import { readWorkSource } from './work-sources.mjs';
-import { routeTurn, routingHint, routingRoot, routeTools } from './task-routing.mjs';
+import {StageRelay,timeline,taskRow,appearance,setAppearance,manner} from './companion.mjs';
+import { workbenchPage } from './workbench-nav.mjs';
+import { clarifyFileIntent, namesOutput, routeTurn, routingHint, routingRoot, routeTools } from './task-routing.mjs';
+import { teamFollowup } from './executors/team-followup.mjs';
 import { workChatContext } from './work-chat-context.mjs';
 import { DiagnosticLog } from '../runtime/diagnostic-log.mjs';
 import { createSecretRedactor } from '../engine/src/runtime/diagnostic-privacy.js';
@@ -32,8 +35,10 @@ import { EventFeed } from './event-feed.mjs';
 import { ServiceConfig } from './service-config.mjs';
 import { probeSpeech } from './service-probe.mjs';
 import { decodeAudio } from './audio-decoder.mjs';
+import { AgentCenter } from './executors/agent-center.mjs';
+import { WorkspaceCoordinator } from './executors/workspace-coordinator.mjs';
 import { createTeamFeature } from './executors/team-feature.mjs';
-import {teamContext,teamChatContext,teamChatControl,teamTaskSummary} from './team-chat.mjs';
+import {teamContext,teamChatContext,teamChatControl,teamTaskSummary,approvalAnnouncement,spokenTaskText} from './team-chat.mjs';
 import {teamToolNames} from './team-schema.mjs';
 import {approveWithReceipt} from './team-approval.mjs';
 
@@ -62,11 +67,25 @@ const diagnosticsDirectory = path.join(local, 'diagnostics');
 const diagnostics = new DiagnosticLog(diagnosticsDirectory);
 const eventFeed = new EventFeed();
 const voiceMetrics = new VoiceMetrics(record);
-let sequence = 0;
+let sequence = 0, cardState=null, cardReady=false;
+function signalCard(kind,job){
+  if(!cardReady||!job||![defaultSessionId,activeLingboSessionId].includes(job.sessionId))return;
+  const entry=taskRow(kind,{...job,state:job.status==='finished'?'已返回 · 待复核':undefined,label:job.targetLabel},job.sessionId);
+  const phases=entry.stages.map(s=>({label:s.label,phase:s.phase}));
+  const tag=JSON.stringify([entry.id,entry.status,phases]);
+  if(cardState?.tag===tag)return;
+  cardState={tag,until:Date.now()+(entry.group==='running'?30000:6500),stage:({running:'执行中',review:'待审批',done:'已返回',attention:'请核对',paused:'已暂停',cancelled:'已取消'})[entry.group]};
+  // Team messages already carry a scoped direct link for approvals and delivery.
+  if(kind!=='team'&&process.connected&&process.send&&process.env.LINGBO_NATIVE_WORKSPACE==='1'){
+    try{process.send({type:'lingbo.card',id:entry.id,label:entry.label,status:entry.status,group:entry.group,phases},()=>{});}catch{}
+  }
+}
 function record(event) {
   const safe = clean({ ...event, sequence: ++sequence });
   diagnostics.append(safe);
   eventFeed.publish(safe);
+  if(event.type==='work.snapshot'||event.type==='task.snapshot'||event.type==='team.snapshot')
+    signalCard(event.type==='work.snapshot'?'work':event.type==='team.snapshot'?'team':'report',safe.data);
 }
 const sources = new SourceBundles(path.join(local, 'sources'));
 const personal = new PersonalStore(local);
@@ -86,7 +105,8 @@ const workBrowser = new WorkBrowser(path.join(local, 'work-browser'));
 const workTools = new WorkTools({ policy: workPolicy, personal, skills, webReader, browser: workBrowser });
 const work = new WorkService(path.join(local, 'work-tasks'), { policy: workPolicy, personal, skills, tools: workTools, sources, record, diagnosticsDirectory, workerEnv: job => ({ LINGBO_MODEL_GATEWAY: `${origin}/worker/${job.modelProfile}/v1`, LINGBO_MODEL_TOKEN: token, WORK_BROKER: `${origin}/work/execute` }) });
 const tasks = new ReportTaskService(path.join(run, 'tasks'), record, Number(process.env.LINGBO_TASK_HOLD_MS) || 20000, { workspace, storeDirectory: path.join(local, 'tasks'), sources, webReader, legacyRuns: path.join(workspace, 'runs'), workerOptions: job => ({ diagnosticsDirectory, env: { LINGBO_MODEL_GATEWAY: `${origin}/worker/${job.modelProfile || personal.state.model}/v1`, LINGBO_MODEL_TOKEN: token } }) });
-const teams = await createTeamFeature(local, { authorizeWorkspace: rootId => {
+const coordinator = new WorkspaceCoordinator({limit:1});
+const teams = await createTeamFeature(local, { coordinator, authorizeWorkspace: rootId => {
   const grant = workPolicy.state.roots.find(r=>r.id===rootId); if (!grant) throw new Error('资料目录授权不存在或已撤销');
   return workPolicy.resolve({output:path.join(local,'team-output-boundary'),rootIds:[rootId]},grant.path);
 }, admission:()=>{tasks.ensureAvailable();work.ensureAvailable();}, sanitize:value=>clean(value), record:({alert, ...event})=>{
@@ -96,6 +116,10 @@ const teams = await createTeamFeature(local, { authorizeWorkspace: rootId => {
     process.send({type:'lingbo.team.alert', alert, id, sessionId, artifactCount}, () => {});
   }
 } });
+const agents = new AgentCenter(local, { onActivity:job=>signalCard('agent',job),coordinator, diagnosticsDirectory, sanitize:value=>clean(value), core:()=>teams.connected });
+const studio=new StageRelay();
+const memoryUndo=new Map(), memoryContext=new Map();
+const board=()=>timeline({agents,work,tasks,teams},[defaultSessionId,activeLingboSessionId]);
 const settingsFile = path.join(local, 'settings.json');
 const loadedSettings = loadSettings(settingsFile);
 const defaultSessionId = 'lingbo-personal-validation';
@@ -103,6 +127,7 @@ let activeLingboSessionId = null;
 let speechLanguage = loadedSettings.value.language;
 let lastLingboSeen = 0;
 let lastLingboConnectedAt = 0;
+cardReady=true;
 const allowedOrigins = new Set(['http://127.0.0.1:5173', 'http://localhost:5173', 'http://127.0.0.1:5174', 'http://localhost:5174', 'null']);
 if (process.env.LINGBO_RENDERER_ORIGIN) {
   const renderer = new URL(process.env.LINGBO_RENDERER_ORIGIN);
@@ -149,6 +174,13 @@ function languageOf(text, requested) {
 }
 
 let origin;
+function checkIntent(...inputs) {
+  for (const input of inputs) {
+    const reason=clarifyFileIntent(input);
+    if(reason)throw Object.assign(new Error(reason),{statusCode:400});
+  }
+}
+const pages = new Map([['/','index.html'],['/skills','skills.html'],['/characters','companion.html'],['/hub','companion.html'],['/system','companion.html'],['/workspace','workspace.html'],['/teams','team-workspace.html'],['/agents','agents.html']]);
 const server = http.createServer(async (req, res) => {
   const controller = new AbortController();
   let timing;
@@ -166,15 +198,31 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
     const url = new URL(req.url, origin);
-    if (req.method === 'GET' && ['/', '/workspace', '/teams'].includes(url.pathname)) {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; media-src 'self' blob:" });
-      return res.end(fs.readFileSync(path.join(root, url.pathname === '/teams' ? 'team-workspace.html' : url.pathname === '/workspace' ? 'workspace.html' : 'index.html')));
+    if(req.method==='GET' && url.pathname==='/favicon.ico'){
+      res.writeHead(204);
+      return res.end();
+    }
+    if(req.method==='GET' && url.pathname==='/workbench.css'){
+      const css=fs.readFileSync(path.join(root,'workbench.css'));
+      res.writeHead(200,{'Content-Type':'text/css; charset=utf-8','Cache-Control':'no-cache'});
+      return res.end(css);
+    }
+    if(req.method==='GET' && /^\/agent-icons\/(codex|harness|claude|gemini|copilot|qoder)\.svg$/.test(url.pathname)){
+      const icon=fs.readFileSync(path.join(root,url.pathname));
+      res.writeHead(200,{'Content-Type':'image/svg+xml','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'"});
+      return res.end(icon);
+    }
+    if (req.method === 'GET' && pages.has(url.pathname)) {
+      const template=fs.readFileSync(path.join(root,pages.get(url.pathname)),'utf8');
+      const fields=template.includes('<!--skill-fields-->')?fs.readFileSync(path.join(root,'skill-fields.html'),'utf8'):'';
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:" });
+      return res.end(workbenchPage(template,url.pathname,fields));
     }
     if (req.method === 'GET' && url.pathname === '/privacy.html') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'" });
       return res.end(fs.readFileSync(path.join(root, 'privacy.html')));
     }
-    if (req.method === 'GET' && ['/team-monitor.mjs','/team-workspace.mjs', '/team-workspace-view.mjs', '/team-approval-feedback.mjs', '/workspace.mjs', '/workspace-view.mjs', '/dashboard.mjs', '/personal-dashboard.mjs', '/work-dashboard.mjs', '/service-dashboard.mjs', '/client-api.mjs', '/entry.js'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/companion-ui.mjs','/agents.mjs','/skills.mjs','/team-monitor.mjs','/team-workspace.mjs', '/team-workspace-view.mjs', '/team-approval-feedback.mjs', '/workspace.mjs', '/workspace-view.mjs', '/dashboard.mjs', '/personal-dashboard.mjs', '/work-dashboard.mjs', '/service-dashboard.mjs', '/client-api.mjs', '/entry.js'].includes(url.pathname)) {
       res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(fs.readFileSync(path.join(root, url.pathname.slice(1))));
     }
@@ -189,7 +237,7 @@ const server = http.createServer(async (req, res) => {
       try { value = JSON.parse(await readBody(req, 16384)); }
       catch { throw new Error('服务配置请求格式无效，请刷新工作台后重试'); }
       if (changingServices || changingModel || models.active || activeSpeech) throw Object.assign(new Error('服务正在使用或检查中，请结束当前回复与播报后再配置'), { statusCode: 409 });
-      tasks.ensureAvailable(); work.ensureAvailable(); teams.ensureAvailable();
+      tasks.ensureAvailable(); work.ensureAvailable(); teams.ensureAvailable(); agents.ensureIdle();
       changingServices = true;
       try {
         if (url.pathname === '/settings/services') {
@@ -205,6 +253,44 @@ const server = http.createServer(async (req, res) => {
     if (workerRoute) url.pathname = '/v1/chat/completions';
     const sessionId = String(req.headers['x-lingbo-session'] || defaultSessionId);
     if (!/^[A-Za-z0-9_:.-]{1,200}$/.test(sessionId)) throw new Error('会话编号无效');
+    const noticeRef = !workerRoute && req.headers['x-lingbo-notice']
+    if (req.method === 'GET' && url.pathname === '/notice/current') {
+      return json(res, 200, { current: !!approvalAnnouncement(noticeRef, sessionId, teams, work) })
+    }
+    if(url.pathname.startsWith('/studio/')){
+      const native=['/studio/pulse','/studio/upload','/studio/reply'].includes(url.pathname);
+      if(native ? (!process.env.LINGBO_RENDERER_ORIGIN || requestOrigin!==process.env.LINGBO_RENDERER_ORIGIN) :
+        ((requestOrigin&&requestOrigin!==origin)||['same-site','cross-site'].includes(req.headers['sec-fetch-site'])))
+        return json(res,403,{error:{message:'仅允许本机角色与工作台连接'}});
+      return await studio.route(url,req,res,json,()=>({mode:appearance(personal).mode,stage:cardState?.until>Date.now()?cardState.stage:''}));
+    }
+    if(url.pathname==='/hub/jobs'&&req.method==='GET')return json(res,200,{jobs:board()});
+    if(url.pathname==='/companion'&&req.method==='GET'){
+      const owner=activeLingboSessionId||sessionId;
+      return json(res,200,{...appearance(personal),stage:studio.online()?studio.current:null,
+        memory:personal.state.memories.map(({id,title,updatedAt})=>({id,title,updatedAt})),undo:memoryUndo.get(owner)?.revision===personal.state.revision?memoryUndo.get(owner).id:undefined,
+        context:memoryContext.get(owner)||null});
+    }
+    if(url.pathname==='/companion'&&req.method==='POST')return json(res,200,setAppearance(personal,JSON.parse(await readBody(req,1024))));
+    if (url.pathname.startsWith('/agents/')) {
+      if ((requestOrigin && requestOrigin!==origin) || ['cross-site','same-site'].includes(req.headers['sec-fetch-site']))
+        return json(res,403,{error:{message:'请从本机智能体中心操作'}});
+      if(req.method==='GET' && url.pathname==='/agents/status')
+        return json(res,200,{...agents.snapshot(sessionId,url.searchParams.has('updates')),activeSessionId:activeLingboSessionId});
+      if(req.method!=='POST')return json(res,405,{error:{message:'请求方法不支持'}});
+      const data=JSON.parse(await readBody(req,16384));
+      if(changingServices||changingModel)throw Error('请等待服务切换完成。');
+      if(url.pathname==='/agents/config'){
+        await agents.configure(data);
+        return json(res,200,agents.snapshot(sessionId));
+      }
+      if(url.pathname==='/agents/submit'){
+        checkIntent(data.request);
+        return json(res,202,agents.submit(sessionId,req.headers['x-request-id'],data));
+      }
+      if(url.pathname==='/agents/control')return json(res,200,agents.control(sessionId,data));
+      return json(res,404,{error:{message:'接口不存在'}});
+    }
     if (req.method === 'GET' && url.pathname === '/teams/status') return json(res,200,{enabled:teams.enabled,connected:teams.connected,warning:teams.warning,runtime:teams.runtime||null,activeSessionId:activeLingboSessionId,jobs:teams.service?.list(sessionId)||[],
       monitor:{ uptime:Math.round(process.uptime()), gatewayMiB:Math.round(process.memoryUsage().rss/1048576),
         requests:models.active, reveal:!!process.connected && process.env.LINGBO_NATIVE_WORKSPACE==='1' },
@@ -217,15 +303,20 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/teams/chat-submit') {
       if(!teams.service||!teams.connected||changingServices||changingModel)throw Object.assign(new Error('团队服务尚未就绪，未提交任务；请先核对团队任务台'),{statusCode:409});
       const value=JSON.parse(await readBody(req,16000));
-      if(Object.keys(value).some(k=>!['rootId','request','outputs'].includes(k))||!Array.isArray(value.outputs)||value.outputs.some(n=>typeof n!=='string'||!/[.](md|txt|csv)$/i.test(n)))throw new Error('对话团队入口仅支持新建文本产物，不接受审批或其他控制参数');
+      if(Object.keys(value).some(k=>!['rootId','request','outputs'].includes(k))||!Array.isArray(value.outputs)||value.outputs.some(n=>typeof n!=='string'||!/[.](md|txt|csv|docx)$/i.test(n)))throw new Error('对话团队入口仅支持新建文本或同名 Markdown 和 Word 组合，不接受审批或其他控制参数');
+      const teamWord = value.outputs.some(n => /\.docx$/i.test(n));
+      if (teamWord && !req.headers['x-lingbo-turn-input']) throw Error('请明确指定团队目录和同名 .md、.docx 两个新文件名，或在团队任务台填写。');
       if (req.headers['x-lingbo-turn-input']) {
         const input = decodeURIComponent(req.headers['x-lingbo-turn-input']);
+        checkIntent(input);
         const root = routingRoot(input, workPolicy.state.roots);
         const route = routeTurn(input, { available:true, cloud:personal.state.model==='deepseek', directory:!!root, skill:!!skills.chatSelection(input).text });
-        if (route.target === 'work' || (route.target === 'team' && (value.rootId !== root || value.outputs.some(name => !input.includes(name)))))
+        if (route.target === 'work' || ((route.target === 'team' || teamWord) && (value.rootId !== root || value.outputs.some(name => !namesOutput(input,name)))))
           throw new Error('本轮未匹配授权目录或新文件名，请核对原始要求后再派单');
       }
-      const task=teams.service.create(sessionId,String(req.headers['x-request-id']||crypto.randomUUID()),value);
+      checkIntent(value.request);
+      const task=teams.service.create(sessionId,String(req.headers['x-request-id']||crypto.randomUUID()),value,
+        req.headers['x-lingbo-turn-input'] ? decodeURIComponent(req.headers['x-lingbo-turn-input']) : undefined);
       return json(res,200,{task:teamTaskSummary(task),content:'团队任务已提交，尚未完成。你可以继续聊天；具体文件动作仍需在团队任务台审阅。'});
     }
     if (req.method === 'POST' && url.pathname === '/teams/runtime') {
@@ -243,6 +334,7 @@ const server = http.createServer(async (req, res) => {
         return json(res,200,{task:await (value.action==='cancel'?teams.service.cancel(sessionId,value):teams.service.confirmStopped(sessionId,value))});
       }
       if (!teams.connected || changingServices || changingModel) throw Object.assign(new Error('团队连接暂不可用，请稍后核对状态；未自动重发任务'),{statusCode:409});
+      checkIntent(value.request);
       return json(res,200,{task:teams.service.create(sessionId,String(req.headers['x-request-id']||crypto.randomUUID()),value)});
     }
     if (req.method === 'POST' && url.pathname === '/teams/reveal') {
@@ -269,6 +361,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (!workerRoute && req.headers['x-lingbo-session'] && url.pathname === '/v1/chat/completions') activeLingboSessionId = sessionId;
     if (req.method === 'GET' && url.pathname === '/status') return json(res, 200, { pid: process.pid, run, sessionId, activeLingboSessionId, model: models.choice(), modelsInFlight: models.active, memoryCount: personal.state.memories.length, language: speechLanguage, settingsWarning: [loadedSettings.warning, serviceConfig.warning].filter(Boolean).join('\n') || null, taskWarnings: tasks.warnings, lingboConnected: Date.now() - lastLingboSeen < 20000, lastLingboConnectedAt, llm: personal.state.model === 'ollama' || !!deepseekKey, asr: !!speech.asr?.aliyunApiKey, tts: !!speech.tts?.keys?.doubaoKey, configurationRequired: personal.state.model === 'deepseek' && !deepseekKey, jobs: [...tasks.jobs.values()].map(job => tasks.snapshot(job.id)) });
+    if (req.method === 'GET' && url.pathname === '/personal/skills') return json(res,200,{revision:personal.state.revision,skills:skills.list()});
     if (req.method === 'GET' && url.pathname === '/personal') return json(res, 200, { ...personal.snapshot(), skills: skills.list(), profiles: Object.values(profiles).map(({ id, name, model }) => ({ id, name, model })) });
     if (req.method === 'POST' && url.pathname === '/personal/memory') {
       const value = JSON.parse(await readBody(req, 8192));
@@ -343,6 +436,7 @@ const server = http.createServer(async (req, res) => {
       teams.ensureAvailable();
       if (changingModel) throw new Error('正在切换模型，请稍后提交任务');
       const value = JSON.parse(await readBody(req, 80000));
+      checkIntent(value.request, value.originalInput);
       const task = work.create(sessionId, String(req.headers['x-request-id'] || crypto.randomUUID()), value);
       return json(res, 200, { task, content: `工作任务已提交：${task.id}。可继续聊天；需要确认时在本机任务台处理，任务完成以执行回执为准。` });
     }
@@ -398,10 +492,26 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/v1/chat/completions') {
       const body = await readBody(req, CHAT_BODY_LIMIT);
       const value = JSON.parse(body);
-      const noticeOnly = !workerRoute && req.headers['x-lingbo-notice']==='1';
+      if (noticeRef && noticeRef.startsWith('approval:')) {
+        timing?.finish()
+        return chatResponse(res, approvalAnnouncement(noticeRef, sessionId, teams, work), !!value.stream)
+      }
+      const noticeOnly = noticeRef === '1';
       const last = value.messages?.at(-1);
       const text = last?.role === 'user' ? plainText(last.content).trim() : '';
       const originalTurn = !workerRoute && !noticeOnly && req.headers['x-lingbo-turn-input'] ? decodeURIComponent(req.headers['x-lingbo-turn-input']) : '';
+      if(!workerRoute && !noticeOnly && text){
+        const reason=clarifyFileIntent(originalTurn||text);
+        if(reason){timing?.finish();return chatResponse(res,reason,!!value.stream);}
+      }
+      // Only explicit, original desktop turns can dispatch. Never parse model,
+      // tool-result, notification or background-worker content as a new order.
+      if (originalTurn && text && req.headers['x-lingbo-session']) {
+        const identity=req.headers['x-voice-trace'] || req.headers['x-request-id'] ||
+          crypto.createHash('sha256').update(JSON.stringify(value.messages)).digest('hex');
+        const response=agents.voice(sessionId,identity,originalTurn);
+        if(response){timing?.finish();return chatResponse(res,clean(response),!!value.stream);}
+      }
       if (!workerRoute && !noticeOnly && text) {
         let reply;
         try {
@@ -415,12 +525,34 @@ const server = http.createServer(async (req, res) => {
       const originalPersonalInput = req.headers['x-lingbo-personal-input'] ? decodeURIComponent(String(req.headers['x-lingbo-personal-input'])) : '';
       if (originalPersonalInput.length > 1000) throw new Error('个人指令超过 1000 字');
       if (!workerRoute && !noticeOnly && (originalPersonalInput || text)) {
-        const remembered = memoryCommand(originalPersonalInput || text, personal);
+        const commandText=originalPersonalInput || text;
+        if(/^(?:请)?撤销(?:刚才|上次|上一条|这条)(?:保存的|的)?记忆[。!！]?$/.test(originalPersonalInput||originalTurn||commandText)){
+          const record=memoryUndo.get(sessionId);
+          let reply='没有可以直接撤销的记忆，请到系统中心核对。';
+          if(record&&personal.state.revision===record.revision){
+            personal.memory({action:'delete',...record});
+            memoryUndo.delete(sessionId);
+            reply='已撤销刚才保存的记忆。';
+          }
+          timing?.finish();return chatResponse(res,reply,!!value.stream);
+        }
+        const countBefore=personal.state.memories.length;
+        const remembered = memoryCommand(commandText, personal);
+        if(personal.state.memories.length>countBefore){
+          if(memoryUndo.size>100)memoryUndo.clear();
+          memoryUndo.set(sessionId,{id:personal.state.memories.at(-1).id,revision:personal.state.revision});
+        }
         if (remembered !== null) { timing?.finish(); return chatResponse(res, remembered, !!value.stream); }
       }
       const actionHeader = String(req.headers['x-lingbo-command'] || '');
       if (actionHeader && !['create','progress','pause','resume','cancel','modify','stop_speech','team_progress','team_cancel'].includes(actionHeader)) throw new Error('任务指令无效');
       const parsed = workerRoute || noticeOnly ? null : actionHeader ? { action: actionHeader, ...(actionHeader === 'modify' ? { includeJapanese: true } : {}) } : parseCommand(text);
+      if (!workerRoute && !noticeOnly && text && (!parsed || parsed.action === 'team_progress')) {
+        const reply=teamFollowup(teams,sessionId,originalTurn||text,()=>
+          [work,tasks].some(service=>[...service.jobs.values()].some(job=>
+            job.sessionId===sessionId && !['completed','finished','cancelled','failed'].includes(job.status))));
+        if (reply) { timing?.finish();return chatResponse(res,reply,!!value.stream); }
+      }
       record({ type: 'model.request_routed', at: Date.now(), data: { sessionId, command: parsed?.action || null, headerCommand: !!actionHeader, bodyBytes: body.length, messageCount: value.messages?.length || 0 } });
       if (parsed) {
         let content;
@@ -447,7 +579,11 @@ const server = http.createServer(async (req, res) => {
           record({type:'model.task_route', at: Date.now(), data:{sessionId, ...route}});
         }
         if(noticeOnly){value.tools=[];delete value.tool_choice;delete value.parallel_tool_calls;}
-        const context = [!noticeOnly && value.tools?.length && routingHint(route), noticeOnly?'本轮是后台状态通知，只简短说明所给状态；禁止调用工具、启动任务或写入记忆。':'只有本机记忆服务明确返回写入回执，才能声称已持久保存记忆。普通聊天不会自动保存。需要保存时让用户明确说“记住：内容”或使用本机任务台，不编造保存成功。', '普通后台工作通过 lingbo_submit_work 提交，lingbo_work_control 查询、暂停、取消、恢复或修改。除本轮团队派单外，文件、Office、浏览器和脚本工作使用这个入口，避免绕过任务权限直接操作桌面。工具只返回提交回执时不能说已经完成。高风险动作要在本机任务台确认，不能把聊天中的“好的”解释为某个未展示动作的确认。长期记忆以本条提供的本机个人记忆为准，不自动写入 LINGBO 角色记忆。', personal.context(), selectedSkills.text].filter(Boolean).join('\n');
+        if(!noticeOnly&&personal.state.memories.length){
+          if(memoryContext.size>100)memoryContext.clear();
+          memoryContext.set(sessionId,{at:Date.now(),count:personal.state.memories.length});
+        }
+        const context = [!noticeOnly&&manner(personal),!noticeOnly && value.tools?.length && routingHint(route), noticeOnly?'本轮是后台状态通知，只简短说明所给状态；禁止调用工具、启动任务或写入记忆。':'只有本机记忆服务明确返回写入回执，才能声称已持久保存记忆。普通聊天不会自动保存。需要保存时让用户明确说“记住：内容”或使用本机任务台，不编造保存成功。', '普通后台工作通过 lingbo_submit_work 提交，lingbo_work_control 查询、暂停、取消、恢复或修改。除本轮团队派单外，文件、Office、浏览器和脚本工作使用这个入口，避免绕过任务权限直接操作桌面。工具只返回提交回执时不能说已经完成。高风险动作要在本机任务台确认，不能把聊天中的“好的”解释为某个未展示动作的确认。长期记忆以本条提供的本机个人记忆为准，不自动写入 LINGBO 角色记忆。', personal.context(), selectedSkills.text].filter(Boolean).join('\n');
         const taskContext = workChatContext(work.list(sessionId), sessionId, { local: profile.id === 'ollama' });
         const teamContextText = !noticeOnly&&value.tools?.some(t=>t.function?.name==='lingbo_team_control')?teamChatContext({feature:teams,owner:sessionId,roots:[],local:profile.id==='ollama'}):'';
         if (context || taskContext || teamContextText) value.messages = [{ role: 'system', content: [context, taskContext, teamContextText].filter(Boolean).join('\n\n') }, ...value.messages];
@@ -486,7 +622,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && url.pathname === '/v1/audio/speech') {
       const value = JSON.parse(await readBody(req, 16384));
-      const text = String(value.input || '').trim();
+      const text = spokenTaskText(String(value.input || '').trim());
       if (!text || text.length > 800) throw new Error('播报文字须为 1 至 800 字');
       const lang = languageOf(text, value.language);
       timing?.mark('synthesisStarted');
@@ -546,7 +682,7 @@ async function shutdown() {
   if (shuttingDown) return; shuttingDown = true;
   eventFeed.close();
   server.close();
-  const closed = await Promise.allSettled([tasks.close(), work.close(), teams.close()]);
+  const closed = await Promise.allSettled([tasks.close(), work.close(), teams.close(), agents.close()]);
   const incomplete = closed.some(result => result.status === 'rejected') || [...work.jobs.values()].some(job => job.worker || job.inTool);
   diagnostics.append({ type: 'gateway.closed', data: { ok: !incomplete } }); diagnostics.close();
   process.exit(incomplete ? 1 : 0);

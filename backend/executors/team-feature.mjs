@@ -24,7 +24,7 @@ export async function createTeamFeature(local, options) {
     const config = JSON.parse((await windowsCrypt('unprotect',fs.readFileSync(file))).toString('utf8'));
     if (![1,2].includes(config.version) || typeof config.password !== 'string' || !config.password || typeof config.username !== 'string' || !config.recipe || !['leaderModel','workerModel'].every(k=>typeof config.recipe[k]==='string' && config.recipe[k].length>0 && config.recipe[k].length<300) || (config.version===2&&config.origin!==`http://127.0.0.1:${config.runtime?.port}`)) throw new Error('Invalid config');
     client = new AionCoreClient({ origin: config.origin, timeoutMs: 10000 });
-    service = new TeamTaskService(directory,{...options,client,managed:config.version===2,recipe:config.recipe,coordinator:new WorkspaceCoordinator({limit:1})});
+    service = new TeamTaskService(directory,{...options,client,managed:config.version===2,recipe:config.recipe,coordinator:options.coordinator??new WorkspaceCoordinator({limit:1})});
     let warning=null;
     if(config.version===2)runtime=new CoreRuntime({runtime:config.runtime,client,recipe:config.recipe,username:config.username,password:config.password,python,onUnavailable:()=>service.runtimeUnavailable()});
     const feature = { enabled: true, service, get warning(){return runtime&&runtime.state!=='ready'?runtime.message:warning;}, get runtime(){return runtime?.status||{mode:'external',state:client.status.connected?'ready':'unavailable',message:'外部 Core 连接；Lingbo 不管理其进程'};}, get connected(){return runtime?runtime.ready:client.status.connected;}, ensureAvailable:()=>service.ensureAvailable(),

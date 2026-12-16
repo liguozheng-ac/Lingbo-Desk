@@ -20,6 +20,71 @@ class CoreFixture {
 }
 function setup(t){const root=fs.mkdtempSync(path.join(os.tmpdir(),'lingbo-team-')),cwd=path.join(root,'files'),store=path.join(root,'ledger');fs.mkdirSync(cwd);fs.writeFileSync(path.join(cwd,'quote.txt'),'SYNTHETIC_SOURCE');const client=new CoreFixture(),coordinator=new WorkspaceCoordinator();let granted=true;const options={client,coordinator,recipe:{leaderId:'leader',workerId:'worker',leaderModel:'model',workerModel:'model'},authorizeWorkspace:()=>{if(!granted)throw Error('Revoked');return cwd;},sanitize:createSecretRedactor(),pollMs:60000};const service=new TeamTaskService(store,options);t.after(async()=>{await service.close().catch(()=>{});fs.rmSync(root,{recursive:true,force:true});});return {root,cwd,store,client,service,options,revoke:()=>{granted=false;}};}
 const submit=f=>f.service.create('owner','request',{rootId:'grant',request:'Compare synthetic source',outputs:['report.md']});
+
+const wordRequest = {rootId:'grant',request:'请交给团队生成 report.md 和 report.docx',outputs:['report.md','report.docx']};
+test('a team must name both outputs, never request a native binary write',async t=>{
+  const f=setup(t);
+  for(const outputs of [['report.docx'],['other.md','report.docx'],['report.pdf']])
+    assert.throws(()=>f.service.create('owner','invalid',{...wordRequest,outputs}),/同名/);
+  const job=await started(f,f.service.create('owner','word',wordRequest));
+  const input=permission(f);
+  input.file_path=path.join(f.cwd,'report.docx');
+  await f.service.poll(job);
+  assert.equal(job.approvals[0].supported,false);
+  assert.match(f.service.prompt(job),/Expected NEW files: report\.md\. No overwrites/);
+});
+
+for(const mode of ['ok','changed','existing','missing readback','source changed','wrong call','cancel during approval','cancel during render','revoked during render']){
+  test('local Word delivery after exact team approval: '+mode,async t=>{
+    const f=setup(t), job=await started(f,f.service.create('owner','word',wordRequest));
+    const input=permission(f,'# 报价对比\n\n|项目|报价 A|报价 B|\n|---|---|---|\n|运费|30 CNY|500 JPY|\n\n来源：quote.txt');
+    const target=path.join(f.cwd,'report.docx');
+    await f.service.poll(job);
+    const a=job.approvals[0];
+    assert.match(a.title,/report\.md.*report\.docx/);
+    assert.equal(fs.existsSync(target),false);
+    f.client.onConfirm=()=>{
+      fs.writeFileSync(input.file_path,mode==='changed'?'other':input.content);
+      if(mode==='existing')fs.writeFileSync(target,'ORIGINAL');
+      if(mode==='source changed')fs.writeFileSync(path.join(f.cwd,'quote.txt'),'changed source');
+      const update=f.client.messages.worker[0].content.update;
+      update.status='completed';
+      if(mode==='wrong call')update.tool_call_id='other';
+      if(mode!=='missing readback')f.client.messages.worker.push({content:{update:{tool_call_id:'read-1',title:'read',status:'completed',raw_input:{file_path:input.file_path}}}});
+      f.client.active=false;f.client.completed=true;
+    };
+    let stopping;
+    const cancel=()=>{stopping=f.service.cancel('owner',{taskId:job.id,version:1});};
+    if(mode==='cancel during approval'){
+      const confirm=f.client.onConfirm;
+      f.client.onConfirm=()=>{confirm();cancel();};
+    }
+    if(mode.endsWith('during render')){
+      const stop=f.client.stopTeam.bind(f.client);
+      f.client.stopTeam=async()=>{
+        await stop();
+        f.client.stopTeam=stop;
+        setImmediate(mode.startsWith('revoked')?f.revoke:cancel);
+      };
+    }
+    await f.service.approve('owner',{taskId:job.id,approvalId:a.id,version:1,approved:true});
+    for(let i=0;i<2;i++)await f.service.lock(job,()=>f.service.poll(job));
+    await stopping;
+    if(mode==='ok'){
+      assert.equal(job.status,'completed');
+      assert.equal(job.verification.artifacts.length,2);
+      const doc=f.service.artifact('owner',job.id,'report.docx');
+      assert.equal(doc.subarray(0,2).toString(),'PK');
+      assert.ok(doc.includes(Buffer.from('word/document.xml')));
+      assert.equal(fs.readFileSync(input.file_path,'utf8'),input.content);
+    }else{
+      assert.equal(job.status,mode.startsWith('cancel')?'cancelled':'finished');
+      assert.notEqual(job.verification?.verified,true);
+      if(mode==='existing')assert.equal(fs.readFileSync(target,'utf8'),'ORIGINAL');
+      else assert.equal(fs.existsSync(target),false);
+    }
+  });
+}
 async function started(f,job){await new Promise(setImmediate);await f.service.locks.get(job.id);return f.service.jobs.get(job.id);}
 function permission(f, content='SYNTHETIC_REPORT'){
  const input={file_path:path.join(f.cwd,'report.md'),content,sandbox_permissions:'workspace-write',justification:'Create one new declared output'};

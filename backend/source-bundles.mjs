@@ -112,10 +112,10 @@ export class SourceBundles {
   }
 }
 
-export async function exportWord(input, output, signal, manifest, audit) {
+export async function exportWord(input, output, signal, manifest, audit, { verify = false } = {}) {
   const temporary = output + '.tmp';
   try {
-    await execute(python, [script, 'export', input, temporary, ...(manifest ? [manifest] : []), ...(audit ? [audit] : [])], { windowsHide: true, timeout: 30000, signal, maxBuffer: 8192, env: documentEnvironment() });
+    await execute(python, [script, verify ? 'export-checked' : 'export', input, temporary, ...(manifest ? [manifest] : []), ...(audit ? [audit] : [])], { windowsHide: true, timeout: 30000, signal, maxBuffer: 8192, env: documentEnvironment() });
     signal?.throwIfAborted();
     fs.renameSync(temporary, output);
   } finally { if (fs.existsSync(temporary)) fs.unlinkSync(temporary); }

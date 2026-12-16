@@ -20,3 +20,7 @@
 `docs/media/lingbo-original-live2d.png` 为项目展示用预览图，复用需另行取得授权。
 
 `desktop/packages/stage-ui/src/assets/live2d/models/lingbo-original-b.zip` 及同名预览目录为聆泊原创角色 B 的运行与展示素材，不包含 Cubism Core 或 SDK。它们不随代码的 MIT 许可证授权，外部复用需另行取得授权。
+
+## Agent logos
+
+The six brand SVGs in backend/agent-icons are from [Lobe Icons](https://github.com/lobehub/lobe-icons), @lobehub/icons-static-svg 1.107.0, copyright (c) 2023 LobeHub. See [MIT license](backend/agent-icons/LICENSE.txt). Brand names and marks belong to their respective owners. Their inclusion does not imply endorsement.

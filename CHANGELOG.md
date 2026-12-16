@@ -1,5 +1,20 @@
 # Changelog / 版本更新
 
+## 0.4.5 · Source update / 源码更新
+
+This source update covers changes since 0.4.3, including the Agent Center introduced in 0.4.4. It contains no Windows installer, Cubism Core, local credentials or agent binaries.
+
+- **Agent Center** · Route a text request to one enabled ACP client or a pair that drafts and reviews in sequence. The second client receives the original request and draft. The file team remains a separate workflow.
+- **File delivery** · Request a matching Markdown and DOCX pair. Review one proposed write, then check the two files. Word generation runs locally after the Markdown write and read receipts are verified. An interruption can leave the Markdown file in place.
+- **Desktop** · Import and preview trusted Live2D models, switch characters, review tasks and manage memory. Follow-up answers about quote fields use the current task and available evidence.
+
+### 本版变更和验证范围
+
+- [智能体中心](docs/agent-center.md)支持单人文字任务和双人顺序交接。Codex 与 DeepSeek Harness 有实机样例，其他预设的验证范围见接入说明。
+- [文件团队](docs/team-office-p0-validation.md)支持同名 Markdown 与 Word 成对交付。审批、写入回执、文件核验各有独立状态。若后续交付中断，已写入的 Markdown 可能留在目录中。
+- [角色与任务中心](docs/product-0.4.5.md)支持 Live2D 导入预览、任务汇总、工作与陪伴模式、记忆管理。第三方模型的口型效果取决于实际参数和绑定。
+- 以上链接中的测试时间、版本和本机产物路径属于对应阶段的记录。公开仓库只提供源码与示例。实际使用请从 [Windows 配置](docs/setup.md)开始。
+
 ## 0.3.8 — 2026-11-19
 
 - 窗口边界只在位置或尺寸改变时发送，页面重载时补发快照，减少静止窗口的重复 IPC；没有据此宣布历史卡顿或空白窗口已解决。

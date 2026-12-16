@@ -55,7 +55,7 @@ export function memoryCommand(text, store) {
   const match = /^(?:请)?(?:帮我)?记住[：:，,\s]*([\s\S]+)$/.exec(text);
   if (match) {
     store.memory({ action: 'add', title: match[1].slice(0, 30), text: match[1] });
-    return '已保存为长期记忆。可以在本机任务台查看、修改或删除。';
+    return '已保存为长期记忆。可以说“撤销刚才的记忆”，或在系统中心管理。';
   }
   if (/^(?:查看|列出|看看)(?:我的)?(?:长期)?记忆[。！？?!]?$/.test(text)) {
     const items = store.snapshot().memories;

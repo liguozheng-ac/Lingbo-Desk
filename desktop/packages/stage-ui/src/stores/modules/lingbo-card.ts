@@ -80,7 +80,7 @@ const builtInDescriptions = Object.values(localeMessages).flatMap((messages) => 
 const synchronizedCardSchema = looseObject({ name: string(), version: string() })
 
 /** Every device can load this Display Model, because it is bundled and not stored. */
-const BUILT_IN_DISPLAY_MODEL_ID = 'preset-live2d-1'
+const BUILT_IN_DISPLAY_MODEL_ID = 'preset-live2d-lingbo-original-b'
 /** Global Stage model choice that versions before PR #2458 stored outside any card. */
 const LEGACY_STAGE_MODEL_STORAGE_KEY = 'settings/stage/model'
 const ACTIVE_CARD_ID_STORAGE_KEY = 'lingbo-card-active-id'
@@ -853,7 +853,7 @@ export const useLingboCardStore = defineStore('lingbo-card', () => {
         defaultAvatarModelId: 'default-live2d-avatar-model',
         avatarModels: [{
           id: 'default-live2d-avatar-model',
-          displayModelId: 'preset-live2d-1',
+          displayModelId: BUILT_IN_DISPLAY_MODEL_ID,
           type: 'live2d',
           config: {
             controls: {

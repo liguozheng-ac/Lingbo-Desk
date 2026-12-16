@@ -9,6 +9,19 @@ const conversion = /折算|换算|汇率|兑换|更便宜|比价|价格排名|�
 const named = /[\p{L}\p{N}_-]+\.(?:md|txt|csv)(?![\w.])/iu
 const multi = /对比|比较|交叉|复核|核对|比对|审核|校验|比較|照合|compare|cross.?check|review/i
 const generate = /生成|新建|制作|输出|写成|整理成|另存|创建|作成|create|generate|write/i
+// An ASR near-miss can invert consent. Never guess which operation was meant.
+export function clarifyFileIntent(raw) {
+  if(typeof raw!=='string')return '';
+  const text=raw.normalize('NFKC').replace(/\s/g,'');
+  const operation='(?:修改|改动?|覆盖|删除|删掉|替换|重写|移动)(?:掉|了)?(?:这些|这两份|这份|两份|已有的?)?原(?:件|文件|文档|始文件|始文档)';
+  const unclear=new RegExp('[叠跌碟蝶憋鳖]'+operation).test(text);
+  const protect=new RegExp('(?:别|不要|不可|不得|禁止|勿|不允许|不能|不)'+operation,'g');
+  const rest=text.replace(protect,'');
+  if(unclear || ((rest!==text || /只(?:能|允许)?新建|原(?:件|文件)不(?:变|动)|保留原(?:件|文件)/.test(text)) && new RegExp(operation).test(rest)))
+    return '我没听清是否要改原件。本轮未执行，请完整重说，例如“只新建报告，保留原件不变”。';
+  return '';
+}
+
 export function routeTurn(text, {available=false, cloud=false, directory=false, skill=false}={}) {
   const input=String(text||'').normalize('NFKC')
   if (single.test(input)) return {target:'work',reason:'用户指定普通工作或排除团队'}
@@ -41,6 +54,16 @@ export function routingHint(route){
 }
 
 
+// Match a whole output name (including its extension), not an ASCII suffix
+// of another filename. Chinese verbs often directly precede the filename.
+export function namesOutput(input, name) {
+  if (!name) return false
+  for (let i=input.indexOf(name);i!==-1;i=input.indexOf(name,i+name.length)) {
+    const after=input.slice(i+name.length)
+    if (!/[\w.-]$/.test(input.slice(0,i)) && !/^(?:[\w-]|\.[\w-])/.test(after)) return true
+  }
+  return false
+}
 export function routingRoot(input,roots){
   const matches=roots.filter(root=>{
     const name=path.basename(root.path).toLowerCase()

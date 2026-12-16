@@ -16,7 +16,7 @@ import { useI18n } from 'vue-i18n'
 import Live2DReportModal from './reports/live2d/modal.vue'
 import TachieReportModal from './tachieReportModal.vue'
 
-import { DisplayModelFormat, useDisplayModelsStore } from '../../../../stores/display-models'
+import { DisplayModelFormat, selectableDisplayModels, useDisplayModelsStore } from '../../../../stores/display-models'
 
 const props = defineProps<{
   selectedModel?: DisplayModel
@@ -31,7 +31,7 @@ const { displayModelsFromIndexedDBLoading, displayModels, cloudOnlyModels, syncS
 const { t } = useI18n()
 
 const listedModels = computed(() => [
-  ...displayModels.value.map(model => ({ id: model.id, name: model.name, format: model.format, previewImage: model.previewImage, cloudOnly: false })),
+  ...selectableDisplayModels(displayModels.value, props.selectedModel?.id).map(model => ({ id: model.id, name: model.name, format: model.format, previewImage: model.previewImage, cloudOnly: false })),
   ...cloudOnlyModels.value.map(model => ({ id: model.id, name: model.name, format: model.format as DisplayModelFormat, previewImage: undefined, cloudOnly: true })),
 ])
 

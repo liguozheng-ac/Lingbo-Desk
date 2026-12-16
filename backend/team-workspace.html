@@ -16,7 +16,7 @@ small,.hint,.meta{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 .brand{font-size:17px;font-weight:700;letter-spacing:-.5px;white-space:nowrap}
 .mark{display:inline-flex;align-items:center;justify-content:center;height:34px;width:34px;border-radius:12px;background:linear-gradient(130deg,#7f58ff,#ae7cec 56%,#ffaccd);box-shadow:0 4px 10px #734ace21;gap:3px}
 .mark i{height:8px;width:3px;background:white;border-radius:4px}.mark i:nth-child(2){height:19px}.mark i:nth-child(3){height:13px}
-nav{gap:26px;height:100%;font-size:14px;color:#625f79}nav>*{display:grid;height:100%;align-items:center;white-space:nowrap}nav strong{color:var(--accent);box-shadow:inset 0 -3px var(--accent)}
+nav{overflow-x:auto;gap:26px;height:100%;font-size:14px;color:#625f79}nav>*{display:grid;height:100%;align-items:center;white-space:nowrap}nav strong{color:var(--accent);box-shadow:inset 0 -3px var(--accent)}
 #connection{margin-left:auto;font-size:12px;font-weight:600;white-space:nowrap}#connection:before,.live:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:7px;vertical-align:1px}
 .wrap{max-width:1344px;width:93.4%;margin:auto;padding:24px 0 48px}
 .toolbar{font-size:12px}.toolbar button{padding:7px 13px}.toolbar .primary{padding:8px 17px}
@@ -71,7 +71,7 @@ dialog{width:min(900px,91vw);border:0;border-radius:18px;padding:22px;box-shadow
 }
 </style></head><body>
 <header class="bar"><a class="brand" href="/workspace"><span class="mark"><i></i><i></i><i></i></span><span>Lingbo</span></a>
-<nav><a href="/workspace">资料整理</a><strong>团队任务</strong><a href="/">设置</a></nav><span id="connection" class="badge">检查连接中</span></header>
+<!--lingbo-nav--><span id="connection" class="badge">检查连接中</span></header>
 <main class="wrap">
 <div class="title"><h1>Agent 控制中心</h1><div class="toolbar"><button id="manage">对话与任务</button><button id="metrics">运行状态</button><button id="create" class="primary">＋ 新建任务</button></div></div>
 <div class="notice" id="notice" role="status" aria-live="polite" hidden></div>
@@ -103,6 +103,7 @@ dialog{width:min(900px,91vw);border:0;border-radius:18px;padding:22px;box-shadow
 <details style="margin-top:13px"><summary class="hint">添加一个具体资料目录</summary><div class="row" style="margin-top:12px"><input id="directory" type="text" placeholder="本机资料文件夹的绝对路径" aria-label="资料文件夹绝对路径"><button type="button" id="grant">添加目录</button></div></details>
 <label class="field" for="task-request">你希望团队完成什么？</label><textarea id="task-request" maxlength="6000" required>读取这个文件夹的报价资料，对比关键事实、风险和待确认事项。保留来源，不编造汇率，不修改原件。</textarea>
 <label class="field" for="outputs">需要交付的新文件（每行一个名称）</label><textarea id="outputs" maxlength="510" style="min-height:65px" required>comparison.md</textarea>
+<p class="hint">支持新建 MD、TXT、CSV。需要 Word 时，请分两行填写同名文件，如 comparison.md 和 comparison.docx。审批涵盖两个文件，Lingbo 会用获批的 Markdown 在本地生成 Word。</p>
 <p class="hint">当前使用只含文件的具体资料目录，支持新建 1～5 个声明文件。现有文件不会被批准覆盖；内容会按所选执行器的模型配置处理。</p>
 <div class="row"><button class="primary" id="submit" type="submit">创建新任务 ↗</button><small id="submit-hint">后台执行时仍可使用普通聊天。</small></div>
 </form></details>

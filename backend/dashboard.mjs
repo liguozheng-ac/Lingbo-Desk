@@ -58,7 +58,7 @@ async function refresh() {
     const status = await api('/status');
     activeLingboSessionId = status.activeLingboSessionId;
     jobs = status.jobs;
-    const selectedId = byId('task-select').value;
+    const selectedId = byId('task-select').value || new URL(location.href).searchParams.get('task');
     byId('task-select').replaceChildren(...jobs.map(job => new Option(`${labels[job.status] || job.status} · ${job.kind === 'web' ? '网页报告' : job.sourceId ? '资料报告' : '测试报告'} · ${job.id.slice(-8)}`, job.id)));
     byId('task-select').value = jobs.some(job => job.id === selectedId) ? selectedId : jobs.findLast(job => !terminal.has(job.status))?.id || jobs.at(-1)?.id || '';
     byId('status').textContent = `本机连接正常 · ${status.model?.name || '模型'} ${status.llm ? '已配置' : '未配置'} · ASR ${status.asr ? '就绪' : '未配置'} · TTS ${status.tts ? '就绪' : '未配置'}${status.settingsWarning ? `\n${status.settingsWarning}` : ''}${status.taskWarnings?.length ? '\n' + status.taskWarnings.join('\n') : ''}`;
