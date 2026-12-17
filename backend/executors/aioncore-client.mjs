@@ -78,7 +78,10 @@ export class AionCoreClient {
     if (serialized !== undefined && Buffer.byteLength(serialized) > this.#requestLimit) throw failure('CORE_REQUEST_LIMIT', 'Core 请求内容过大');
     if (signal?.aborted) throw failure('CORE_ABORTED', 'Core 请求已取消');
     const controller = new AbortController(), generation = this.#generation;
-    const budget = AbortSignal.any([controller.signal, AbortSignal.timeout(this.#timeoutMs), ...(signal ? [signal] : [])]);
+    // Health checks start an ACP process and may resolve a newly updated Store app.
+    // Keep the existing deadline for every task, including writes and approvals.
+    const timeout = operation === 'agents.health' ? Math.max(30000, this.#timeoutMs) : this.#timeoutMs;
+    const budget = AbortSignal.any([controller.signal, AbortSignal.timeout(timeout), ...(signal ? [signal] : [])]);
     this.#controllers.add(controller);
     const started = Date.now(); let sent = false, statusCode, code;
     try {

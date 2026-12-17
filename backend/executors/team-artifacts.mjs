@@ -3,6 +3,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { exportWord } from '../source-bundles.mjs';
 import { summaryIssue } from './team-summary.mjs';
+import { checkSourceEntries } from '../task-routing.mjs';
+import { reportIssue } from '../report-review.mjs';
 import { parseQuoteFacts, freightConflict } from '../quote-review.mjs';
 import { realTarget, hashFile, sha } from '../work-policy.mjs';
 
@@ -10,8 +12,10 @@ export function outputNames(value) {
   if (!Array.isArray(value) || !value.length || value.length > 5 || new Set(value.map(v => typeof v === 'string' ? v.toLowerCase() : v)).size !== value.length || value.some(n => typeof n !== 'string' || n.length > 100 || !/^[^<>:"/\\|?*\x00-\x1f]+\.(md|txt|csv|docx|xlsx|pptx|pdf)$/i.test(n) || n.includes('..') || /[. ]$/.test(n) || /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])\./i.test(n))) throw new Error('请声明 1～5 个有效产物文件名，不包含子目录');
   return value;
 }
-export function inputManifest(cwd, outputs) {
+export function inputManifest(cwd, outputs, count, names) {
   const files = fs.readdirSync(cwd, { withFileTypes: true });
+  checkSourceEntries(files,count);
+  if (names) checkSourceEntries(files,count,names);
   if (files.length > 100) throw new Error('请选择最多 100 项的具体资料目录');
   const manifest = [];
   for (const entry of files) {
@@ -72,7 +76,9 @@ export async function deliverTeamWord(job, checkAccess) {
   }
 }
 export function checkTeamQuote(job,name,content) {
-  if(!textQuote.test(name)||job.inputs?.length!==2)return '';
+  if(!textQuote.test(name))return '';
+  const issue = reportIssue(content);
+  if(issue || job.inputs?.length!==2)return issue;
   const rows=[];
   for(const input of job.inputs){
     if(!textQuote.test(input.name)||path.basename(input.name)!==input.name||input.bytes>131072)return '';

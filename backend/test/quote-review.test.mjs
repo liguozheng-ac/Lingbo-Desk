@@ -12,7 +12,7 @@ import {WorkTools} from '../work-tools.mjs'
 import {WorkService} from '../work-service.mjs'
 import {python} from '../python-runtime.mjs'
 import {routeTurn,routingRoot} from '../task-routing.mjs'
-import {parseQuoteAnswer,collectQuotes,quoteOffice,quoteTable,quotePrompt,quoteSummary,validateDifference} from '../quote-review.mjs'
+import {parseQuoteAnswer,collectQuotes,pairedQuote,quoteOffice,quoteTable,quotePrompt,quoteSummary,validateDifference} from '../quote-review.mjs'
 
 const inputs=['单价128 CNY；数量12；运费36 CNY；交期7天；税费未说明。','単価2850 JPY；数量12；送料600 JPY；納期4日；税金は不明。']
 const instruction='对比两份报价，生成 Word 报告和 Excel 工作簿'
@@ -195,6 +195,11 @@ test('confirmed rate produces one reconciled breakdown and rejects the observed 
     {currency:'JPY',ref:'B',unit:'1800',qty:'100',freight:'9000',total:'189000'}
   ]}
   const diff=quoteSummary(review).difference
+  assert.equal(pairedQuote('生成 comparison.md 和 comparison.docx，两份内容一致'),true)
+  assert.equal(pairedQuote('生成 comparison.docx 和单独的 brief.md 摘要'),false)
+  const draft=quoteOffice({operation:'create_docx',content:'# 报价\n正文'},review)
+  assert.equal(quoteOffice(draft,review).content,draft.content)
+  assert.equal(draft.content.match(/## 报价速览/g).length,1)
   assert.deepEqual([diff.goods,diff.freight,diff.total,diff.primary],['280','114','394','货款'])
   const bad='差额 394.00 元，主要来自运费差异（414.00 元 vs 300.00 元）。'
   assert.throws(()=>quoteOffice({operation:'create_docx',content:bad},review),/货款差额 280/)

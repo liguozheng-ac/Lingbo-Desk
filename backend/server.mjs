@@ -26,7 +26,7 @@ import { WorkService } from './work-service.mjs';
 import { readWorkSource } from './work-sources.mjs';
 import {StageRelay,timeline,taskRow,appearance,setAppearance,manner} from './companion.mjs';
 import { workbenchPage } from './workbench-nav.mjs';
-import { clarifyFileIntent, namesOutput, routeTurn, routingHint, routingRoot, routeTools } from './task-routing.mjs';
+import { clarifyFileIntent, namesOutput, routeTurn, routingHint, routingRoot, routeTools, sourcePlan, checkSourceRequest } from './task-routing.mjs';
 import { teamFollowup } from './executors/team-followup.mjs';
 import { workChatContext } from './work-chat-context.mjs';
 import { DiagnosticLog } from '../runtime/diagnostic-log.mjs';
@@ -309,6 +309,7 @@ const server = http.createServer(async (req, res) => {
       if (req.headers['x-lingbo-turn-input']) {
         const input = decodeURIComponent(req.headers['x-lingbo-turn-input']);
         checkIntent(input);
+        checkSourceRequest(sourcePlan(input,workPolicy.state.roots),value.request,value.rootId);
         const root = routingRoot(input, workPolicy.state.roots);
         const route = routeTurn(input, { available:true, cloud:personal.state.model==='deepseek', directory:!!root, skill:!!skills.chatSelection(input).text });
         if (route.target === 'work' || ((route.target === 'team' || teamWord) && (value.rootId !== root || value.outputs.some(name => !namesOutput(input,name)))))
@@ -437,7 +438,9 @@ const server = http.createServer(async (req, res) => {
       if (changingModel) throw new Error('正在切换模型，请稍后提交任务');
       const value = JSON.parse(await readBody(req, 80000));
       checkIntent(value.request, value.originalInput);
-      const task = work.create(sessionId, String(req.headers['x-request-id'] || crypto.randomUUID()), value);
+      const plan = value.originalInput && !value.sourceId ? sourcePlan(value.originalInput,workPolicy.state.roots) : null;
+      if(plan) checkSourceRequest(plan,value.request,plan.rootId);
+      const task = work.create(sessionId, String(req.headers['x-request-id'] || crypto.randomUUID()), value, plan);
       return json(res, 200, { task, content: `工作任务已提交：${task.id}。可继续聊天；需要确认时在本机任务台处理，任务完成以执行回执为准。` });
     }
     if (req.method === 'POST' && ['/work/control', '/work/approve'].includes(url.pathname)) {
@@ -503,6 +506,10 @@ const server = http.createServer(async (req, res) => {
       if(!workerRoute && !noticeOnly && text){
         const reason=clarifyFileIntent(originalTurn||text);
         if(reason){timing?.finish();return chatResponse(res,reason,!!value.stream);}
+        if(originalTurn && value.tools?.some(t=>['lingbo_submit_work','lingbo_submit_team_task'].includes(t.function?.name))){
+          const plan=sourcePlan(originalTurn,workPolicy.state.roots);
+          if(plan?.question){timing?.finish();return chatResponse(res,plan.question,!!value.stream);}
+        }
       }
       // Only explicit, original desktop turns can dispatch. Never parse model,
       // tool-result, notification or background-worker content as a new order.

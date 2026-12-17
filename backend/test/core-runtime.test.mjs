@@ -10,3 +10,12 @@ test('changed binary hash blocks startup before a process exists',async t=>{cons
 test('occupied port is not attached, taken over or stopped',async t=>{const f=await setup(t);await new Promise(r=>f.server.listen(f.config.port,'127.0.0.1',r));await assert.rejects(f.manager.start(),/未就绪/);assert.equal(f.jobs.length,0);assert.equal(f.server.listening,true);});
 test('unavailable executor cleans its Core and requires explicit retry, without task replay',async t=>{const f=await setup(t);f.setUnhealthy(true);await assert.rejects(f.manager.start(),/未就绪/);assert.equal(f.jobs.length,1);assert.equal(f.jobs[0].closed,true);assert.equal(f.client.status.connected,false);assert.ok(f.unavailable>0);f.setUnhealthy(false);await f.manager.start();assert.equal(f.manager.ready,true);assert.equal(f.jobs.length,2);assert.equal(f.calls.some(c=>/send|create/i.test(c)),false);});
 test('connection monitoring invalidates readiness and never starts a second Core or dispatches a task',async t=>{const f=await setup(t);f.manager.monitorMs=10;await f.manager.start();f.client.listAssistants=async()=>{throw Error('Simulated connection loss');};for(let i=0;i<80&&f.manager.state==='ready';i++)await new Promise(r=>setTimeout(r,10));assert.equal(f.manager.state,'failed');assert.equal(f.manager.ready,false);assert.equal(f.jobs.length,1);assert.ok(f.unavailable>0);assert.equal(f.client.status.connected,false);});
+test('health failures identify the executor without exposing its diagnostic payload', async t=>{
+  const f=await setup(t)
+  f.client.checkAgent=async id=>{
+    if(id==='worker-agent')throw Object.assign(Error('private detail'),{code:'CORE_ABORTED'})
+  }
+  await assert.rejects(f.manager.start(),/Harness 执行员.*超时/)
+  assert.doesNotMatch(f.manager.status.message,/private detail/)
+  assert.equal(f.jobs[0].closed,true)
+})

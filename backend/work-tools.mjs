@@ -49,7 +49,8 @@ export class WorkTools {
     const target = ['work_list', 'work_read', 'work_write', 'work_edit', 'work_copy', 'work_move', 'work_delete', 'work_office'].includes(tool) ? this.resolve(job, args.path || '.', !['work_list', 'work_read', 'work_copy'].includes(tool)) : null;
     if (tool === 'work_list') {
       if (!fs.statSync(target).isDirectory()) throw new Error('此路径不是目录');
-      const entries = fs.readdirSync(target, { withFileTypes: true });
+      const entries = fs.readdirSync(target, { withFileTypes: true })
+        .filter(entry=>!job.sourceNames||within(job.output,target)||job.sourceNames.includes(entry.name));
       value = { path: target, entries: entries.slice(0, 200).map(e => ({ name: e.name, directory: e.isDirectory(), link: e.isSymbolicLink() })), truncated: entries.length > 200 };
     } else if (tool === 'work_read') {
       this.checkSize(target); const before = hashFile(target); const ext = path.extname(target).toLowerCase();

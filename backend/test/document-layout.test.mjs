@@ -8,6 +8,23 @@ import { fileURLToPath } from 'node:url';
 import { python } from '../python-runtime.mjs';
 import { REPORT_FACT_RULES, runVerifiedWork } from '../work-finalize.mjs';
 
+test('separate adjacent Markdown tables of different widths in the Word document', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lingbo-adjacent-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const md = path.join(dir, 'source.md'), doc = path.join(dir, 'out.docx');
+  fs.writeFileSync(md, '| A | B | C | D |\n|---|---|---|---|\n|1|2|3|4|\n\n|项目|内容|\n|---|---|\n|单价|128|\n');
+  execFileSync(python, [fileURLToPath(new URL('../documents.py', import.meta.url)), 'export', md, doc]);
+  execFileSync(python, ['-c', String.raw`
+from docx import Document
+import sys
+d=Document(sys.argv[1])
+assert [len(t.columns) for t in d.tables]==[4,2]
+assert d.tables[0]._tbl.getnext().tag.endswith('}p')
+assert d.tables[1].cell(1,1).text=='128'
+assert all(t.rows[0]._tr.xpath('./w:trPr/w:tblHeader') for t in d.tables)
+`, doc]);
+});
+
 test('Word comparison tables keep explicit widths, repeated headers and verbatim provenance outside cells', t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lingbo-doc-layout-'));
   t.after(() => {

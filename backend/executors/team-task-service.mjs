@@ -6,6 +6,7 @@ import { bindingHash, mergeCoreTools, approvalContext } from './core-approvals.m
 import { outputNames, inputManifest, verifyTeamArtifacts, teamWordPlan, deliverTeamWord } from './team-artifacts.mjs';
 import {teamEventSnapshot} from '../team-chat.mjs';
 import {summaryCount,summaryPrompt} from './team-summary.mjs';
+import {sourcePlan,checkSourceRequest} from '../task-routing.mjs';
 import {observeTool, recordTransition, teamAlert} from './team-telemetry.mjs';
 
 const terminal = new Set(['completed','finished','cancelled','failed']);
@@ -79,7 +80,9 @@ export class TeamTaskService {
     this.ensureAvailable(); this.admission();
     const cwd = this.authorizeWorkspace(rootId, owner);
     if (typeof cwd !== 'string' || !path.isAbsolute(cwd) || !fs.statSync(realTarget(cwd)).isDirectory()) throw new Error('请选择已授权的具体资料目录');
-    const inputs = inputManifest(cwd, outputs), id = 'team-' + crypto.randomUUID();
+    const plan=originalTurn ? sourcePlan(originalTurn,[{id:rootId,path:cwd}]) : null;
+    checkSourceRequest(plan,request,rootId);
+    const inputs = inputManifest(cwd, outputs,plan?.count,plan?.names), id = 'team-' + crypto.randomUUID();
     const release = this.coordinator.tryAcquire(id, [cwd]); if (!release) throw conflict('资料目录已被其他任务占用');
     const job = { schema: 1, kind: 'team', managed:this.managed, id, sessionId: owner, requestId, fingerprint, rootId, cwd, request, outputs, inputs, status: 'queued', version: 1, runtimeStopped: true, uncertain: false, teamId: null, runId: null, members: [], sendState: 'not_sent', decisions: {}, fileEvidence: [], events: [], approvals: [], createdAt: now() };
     if (word) job.word = word;

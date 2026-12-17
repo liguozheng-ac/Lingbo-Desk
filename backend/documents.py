@@ -166,16 +166,27 @@ def export(source, output, manifest=None, audit=None, verify=False):
                 paragraph.paragraph_format.line_spacing = 1.1
                 for run in paragraph.runs:
                     run.font.size = Pt(9)
+    separate_table = False
     for line in source.read_text(encoding='utf-8').splitlines():
         line = line.strip()
         if not line or re.fullmatch(r'[-*_]{3,}', line):
+            if table_rows:
+                flush_table()
+                separate_table = True
             continue
         if line.startswith('|') and line.endswith('|'):
+            if separate_table:
+                # Word may combine two adjacent tables unless a paragraph separates them.
+                spacer = document.add_paragraph()
+                spacer.paragraph_format.space_after = Pt(0)
+                spacer.paragraph_format.line_spacing = Pt(4)
+                separate_table = False
             parts = [part.strip() for part in line.strip('|').split('|')]
             if not all(re.fullmatch(r':?-+:?', part) for part in parts):
                 table_rows.append(parts)
             continue
         flush_table()
+        separate_table = False
         heading = re.match(r'^(#{1,6})\s+(.*)', line)
         if heading:
             text = re.sub(r'[*_`]', '', heading[2])

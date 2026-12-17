@@ -43,6 +43,12 @@ export class WorkPolicy {
     if (within(job.output, target)) return target;
     const grant = this.state.roots.find(r => job.rootIds.includes(r.id) && within(r.path, target) && (!write || r.mode === 'write'));
     if (!grant) throw new Error('此路径未授权，请在任务台添加具体资料文件夹授权后另建任务');
+    if(job.sourceNames && !job.sourceNames.includes(path.relative(grant.path,target))){
+      const listing=!write && !path.relative(grant.path,target);
+      const produced=job.receipts?.some(r=>r.ok && r.mutation && r.path===target);
+      if(!listing && !produced && !(write && !fs.existsSync(target)))
+        throw new Error('文件不在本轮指定的资料范围内');
+    }
     realTarget(grant.path); return target;
   }
 }
